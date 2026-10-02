@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10151f">
+  <title>AuraWake 智慧喚醒眼罩</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090d14;
+      --surface: rgba(24, 31, 44, .88);
+      --surface-2: #202a3a;
+      --line: rgba(255,255,255,.10);
+      --text: #f4f7fb;
+      --muted: #a8b2c4;
+      --accent: #ffb45c;
+      --accent-2: #ff7b54;
+      --good: #63d69a;
+      --bad: #ff7e84;
+      --shadow: 0 22px 55px rgba(0,0,0,.32);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, "Noto Sans TC", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 20% -10%, rgba(255,161,81,.22), transparent 33rem),
+        radial-gradient(circle at 100% 20%, rgba(62,108,255,.18), transparent 30rem),
+        var(--bg);
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { width: min(100% - 28px, 760px); margin: 0 auto; padding: 20px 0 80px; }
+    .hero {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 18px;
+      align-items: start;
+      padding: 18px 4px 24px;
+    }
+    .eyebrow { margin: 0 0 5px; color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; }
+    h1 { margin: 0; font-size: clamp(28px, 7vw, 44px); letter-spacing: -.04em; }
+    .subtitle { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+    .clock { text-align: right; }
+    .clock strong { display: block; font-size: 22px; letter-spacing: .03em; }
+    .clock span { color: var(--muted); font-size: 12px; }
+    .statusbar {
+      grid-column: 1 / -1;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex;
+      gap: 7px;
+      align-items: center;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      background: rgba(255,255,255,.035);
+      font-size: 12px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 4px rgba(255,126,132,.12); }
+    .dot.good { background: var(--good); box-shadow: 0 0 0 4px rgba(99,214,154,.12); }
+    .grid { display: grid; gap: 14px; }
+    .card {
+      padding: 19px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+    h2 { margin: 0; font-size: 17px; }
+    .hint { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+    .mode {
+      min-height: 82px;
+      padding: 10px 6px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      color: var(--muted);
+      background: rgba(255,255,255,.035);
+      transition: .2s ease;
+    }
+    .mode span { display: block; margin-bottom: 8px; font-size: 25px; }
+    .mode.active {
+      color: #19100a;
+      border-color: transparent;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      transform: translateY(-2px);
+      box-shadow: 0 12px 26px rgba(255,132,74,.22);
+    }
+    .panel { display: none; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .panel.active { display: block; }
+    .field { margin: 16px 0; }
+    .label-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 9px; }
+    label { font-size: 13px; font-weight: 650; }
+    output { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    input[type="text"], input[type="password"], select {
+      width: 100%;
+      height: 45px;
+      padding: 0 13px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      outline: none;
+      color: var(--text);
+      background: var(--surface-2);
+    }
+    input:focus, select:focus { border-color: rgba(255,180,92,.7); box-shadow: 0 0 0 3px rgba(255,180,92,.10); }
+    .row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+    .button {
+      min-height: 44px;
+      padding: 0 15px;
+      border: 0;
+      border-radius: 13px;
+      font-weight: 750;
+      color: #17100a;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+    .button.secondary { color: var(--text); background: var(--surface-2); border: 1px solid var(--line); }
+    .button:disabled { opacity: .55; cursor: wait; }
+    .palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+    .swatch {
+      min-height: 55px;
+      border: 3px solid transparent;
+      border-radius: 15px;
+      color: transparent;
+      transition: .18s ease;
+    }
+    .swatch.active { border-color: white; transform: scale(.94); }
+    .swatch:nth-child(1) { background: #1c58ff; }
+    .swatch:nth-child(2) { background: #22be5e; }
+    .swatch:nth-child(3) { background: #ff911c; }
+    .swatch:nth-child(4) { background: #bed2de; }
+    .meter { height: 8px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: #111722; }
+    .meter > div { height: 100%; width: 0; background: linear-gradient(90deg, #ff774f, #ffd37b); transition: width .25s; }
+    .transport-state { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .notice { padding: 12px 13px; border-radius: 14px; color: #f4c889; background: rgba(255,178,80,.09); font-size: 12px; line-height: 1.6; }
+    .diagnostics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 13px 0; }
+    .diagnostics div { padding: 11px; border-radius: 13px; background: rgba(255,255,255,.035); }
+    .diagnostics span { display:block; color:var(--muted); font-size: 10px; }
+    .diagnostics strong { display:block; margin-top:4px; font-size:14px; }
+    .toast {
+      position: fixed; left: 50%; bottom: 24px; z-index: 10;
+      max-width: calc(100% - 32px); padding: 12px 16px;
+      border-radius: 14px; background: #f5f6f8; color: #111722;
+      box-shadow: var(--shadow); opacity: 0; pointer-events: none;
+      transform: translate(-50%, 18px); transition: .22s ease;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .control-notice { margin: 0 0 16px; }
+    .control-notice.good { border-color: rgba(84, 182, 125, .42); background: rgba(84, 182, 125, .12); }
+    .control-notice.warn { border-color: rgba(229, 170, 62, .48); background: rgba(229, 170, 62, .13); }
+    .control-notice.busy { border-color: rgba(88, 144, 255, .45); background: rgba(88, 144, 255, .12); }
+    @media (max-width: 560px) {
+      .shell { width: min(100% - 20px, 760px); padding-top: 8px; }
+      .hero { grid-template-columns: 1fr; }
+      .clock { text-align: left; }
+      .modes { grid-template-columns: repeat(2, 1fr); }
+      .card { padding: 16px; border-radius: 19px; }
+      .diagnostics { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">ESP32-C3 · 160 LED · 修正版 08/12-R6</p>
+        <h1>AuraWake</h1>
+        <p class="subtitle">智慧喚醒眼罩控制中心</p>
+      </div>
+      <div class="clock"><strong id="clock">--:--:--</strong><span id="clockDate">等待時間同步</span></div>
+      <div class="statusbar">
+        <span class="pill"><i class="dot" id="deviceDot"></i><b id="deviceStatus">等待藍牙</b></span>
+        <span class="pill" id="bluetoothPill">藍牙：未連線</span>
+        <span class="pill" id="wearPill">配戴：--</span>
+        <span class="pill" id="powerPill">LED：-- mA</span>
+      </div>
+    </header>
+
+    <section class="grid">
+      <article class="card">
+        <div class="card-head"><h2>藍牙控制</h2><span class="hint">主要控制方式</span></div>
+        <button class="button" id="connectBluetooth">連接 AuraWake-C3</button>
+        <p class="transport-state" id="bluetoothState">正在檢查此瀏覽器是否支援 Web Bluetooth…</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>光線模式</h2><span class="hint" id="modeHint">目前關閉</span></div>
+        <div class="notice control-notice warn" id="controlNotice">請先連接 AuraWake-C3。連線後，頁面會顯示紅外線是否已偵測到配戴。</div>
+        <div class="modes" role="group" aria-label="光線模式">
+          <button class="mode" data-mode="wake"><span>☀️</span>喚醒</button>
+          <button class="mode" data-mode="eye"><span>🌙</span>舒適光</button>
+          <button class="mode" data-mode="mood"><span>🎨</span>心情光</button>
+          <button class="mode active" data-mode="off"><span>⏻</span>關閉</button>
+        </div>
+
+        <div class="panel" data-panel="wake">
+          <div class="field">
+            <div class="label-row"><label for="wakeMinutes">漸亮時間</label><output id="wakeMinutesOut">20 分鐘</output></div>
+            <input id="wakeMinutes" type="range" min="1" max="60" value="20">
+          </div>
+          <div class="field">
+            <div class="label-row"><label for="wakeLapSeconds">跑馬燈一圈</label><output id="wakeLapSecondsOut">8 秒</output></div>
+            <input id="wakeLapSeconds" type="range" min="3" max="20" value="8">
+          </div>
+          <div class="label-row"><span class="hint">每跑完一圈才提高亮度與色溫</span><output id="wakeProgressOut">0%</output></div>
+          <div class="meter"><div id="wakeProgress"></div></div>
+          <button class="button secondary" id="restartWake" style="margin-top:14px">重新開始喚醒</button>
+        </div>
+
+        <div class="panel" data-panel="eye">
+          <div class="notice">以暖色、慢速淡入與 45% 軟體亮度上限降低刺眼感；RGB 燈條不等同專業高演色護眼燈。</div>
+          <div class="field">
+            <div class="label-row"><label for="eyeKelvin">光色色溫</label><output id="eyeKelvinOut">3200 K</output></div>
+            <input id="eyeKelvin" type="range" min="2700" max="5000" step="100" value="3200">
+          </div>
+        </div>
+
+        <div class="panel" data-panel="mood">
+          <div class="palette" role="group" aria-label="心情色彩">
+            <button class="swatch" data-palette="0" aria-label="藍色">藍色</button>
+            <button class="swatch" data-palette="1" aria-label="綠色">綠色</button>
+            <button class="swatch active" data-palette="2" aria-label="橘黃色">橘黃色</button>
+            <button class="swatch" data-palette="3" aria-label="冷灰白色">冷灰白色</button>
+          </div>
+          <div class="field">
+            <div class="label-row"><label for="moodShade">顏色深淺</label><output id="moodShadeOut">原色</output></div>
+            <input id="moodShade" type="range" min="0" max="100" value="50">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="label-row"><label id="brightnessLabel" for="brightness">主亮度</label><output id="brightnessOut">35%</output></div>
+          <input id="brightness" type="range" min="1" max="100" value="35">
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>時間校準</h2><span class="hint" id="timeSource">尚未同步</span></div>
+        <p class="transport-state">按下按鈕後，這台手機會直接透過藍牙把時間與時區寫入 ESP32-C3。</p>
+        <button class="button" id="syncTime" style="margin-top:15px">同步這台手機的時間</button>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>診斷與安全</h2><span class="hint">即時狀態</span></div>
+        <div class="diagnostics">
+          <div><span>LED 驅動</span><strong id="diagLed">--</strong></div>
+          <div><span>可用記憶體</span><strong id="diagHeap">--</strong></div>
+          <div><span>電流縮放</span><strong id="diagScale">--</strong></div>
+          <div><span>滑動板</span><strong id="diagSlider">--</strong></div>
+        </div>
+        <button class="button secondary" id="selfTest">低亮度 RGB 測試</button>
+        <p class="hint">請勿從 ESP32-C3 腳位供電給 160 顆 LED。必須使用獨立 5V 電源、共地、資料電阻與電平轉換器；配戴前先測量溫度。</p>
+      </article>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => [...document.querySelectorAll(selector)];
+    const demoMode = new URLSearchParams(location.search).get('demo') === '1';
+    const BLE_SERVICE_UUID = '7b8f0001-6f7a-4a20-9c4a-a7d231fa0001';
+    const BLE_COMMAND_UUID = '7b8f0002-6f7a-4a20-9c4a-a7d231fa0001';
+    const BLE_STATE_UUID = '7b8f0003-6f7a-4a20-9c4a-a7d231fa0001';
+    let bleDevice = null;
+    let bleCommandCharacteristic = null;
+    let bleStateCharacteristic = null;
+    let state = null;
+    let deviceEpochAtFetch = 0;
+    let browserMsAtFetch = 0;
+    let settingTimer = null;
+    let toastTimer = null;
+    let controlBusy = false;
+    let modeSendRunning = false;
+    let pendingMode = null;
+    let refreshInProgress = false;
+    let modeRequestSequence = 0;
+    let settingsRequestSequence = 0;
+    let pendingSettings = {};
+    let settingsSendRunning = false;
+    let bleConnectionGeneration = 0;
+    let controlRunToken = 0;
+    let modeDrainToken = 0;
+    let settingsDrainToken = 0;
+    // Web Bluetooth 同一時間只能穩定執行一項 GATT 操作。
+    // 將定期讀取、按鈕控制與滑桿寫入排隊，避免互相撞到。
+    let bleOperationQueue = Promise.resolve();
+
+    const demoState = {
+      ok: true, mode: 'wake', brightness: 35, eyeKelvin: 3200,
+      moodPalette: 2, moodShade: 50, wakeMinutes: 20,
+      wakeLapSeconds: 8, wakeProgress: .28, currentLimitMa: 1200,
+      estimatedCurrentMa: 436, powerScalePercent: 100, ledReady: true,
+      lastLedWriteOk: true, selfTestActive: false, freeHeap: 182400,
+      proximityReady: true, proximityRaw: 900, maskWorn: true, standby: false,
+      sliderReady: true, sliderPosition: -1,
+      time: { epoch: Math.floor(Date.now() / 1000), valid: true, timezoneOffsetMinutes: 480, source: 'demo' }
+    };
+    const modeLabels = {
+      wake: '循環漸亮中',
+      eye: '柔和舒適光',
+      mood: '自訂心情光',
+      off: '目前關閉'
+    };
+    const modeBrightnessLimits = { wake: 100, eye: 45, mood: 80, off: 100 };
+
+    function toast(message) {
+      const element = $('#toast');
+      element.textContent = message;
+      element.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => element.classList.remove('show'), 2500);
+    }
+
+    function bleIsConnected() {
+      return Boolean(bleDevice?.gatt?.connected && bleCommandCharacteristic && bleStateCharacteristic);
+    }
+
+    function updateBluetoothUi(message = '') {
+      const connected = bleIsConnected();
+      $('#connectBluetooth').textContent = connected ? '中斷藍牙' : '連接 AuraWake-C3';
+      $('#bluetoothPill').textContent = connected ? '藍牙：已連線' : '藍牙：未連線';
+      if (message) $('#bluetoothState').textContent = message;
+      if (!connected) {
+        $('#wearPill').textContent = '配戴：--';
+        setControlNotice('請先連接 AuraWake-C3。連線後，頁面會顯示紅外線是否已偵測到配戴。', 'warn');
+      }
+    }
+
+    function setControlNotice(message, style = 'warn') {
+      const notice = $('#controlNotice');
+      notice.textContent = message;
+      notice.classList.remove('good', 'warn', 'busy');
+      notice.classList.add(style);
+    }
+
+    function lightingReady() {
+      return demoMode || Boolean(state?.proximityReady && state?.maskWorn && !state?.standby);
+    }
+
+    function requireLightingReady() {
+      if (!bleIsConnected() && !demoMode) {
+        toast('請先連接 AuraWake-C3');
+        return false;
+      }
+      if (!lightingReady()) {
+        const message = state?.proximityReady === false
+          ? '紅外線感測器未就緒，燈光控制已停用。'
+          : '眼罩目前在待機：請戴上眼罩，或測試時遮住紅外線感測面約 1 秒。';
+        setControlNotice(message, 'warn');
+        toast(message);
+        return false;
+      }
+      return true;
+    }
+
+    async function runControl(action, errorPrefix) {
+      if (controlBusy) {
+        toast('正在處理上一個藍牙指令，請稍候');
+        return;
+      }
+      controlBusy = true;
+      const runToken = ++controlRunToken;
+      const generation = bleConnectionGeneration;
+      setControlNotice('正在等待 AuraWake-C3 確認指令…', 'busy');
+      try {
+        await action();
+      } catch (error) {
+        if (runToken === controlRunToken && generation === bleConnectionGeneration) {
+          toast(`${errorPrefix}：${error.message}`);
+        }
+      } finally {
+        if (runToken === controlRunToken) {
+          controlBusy = false;
+          if (generation === bleConnectionGeneration && state) render(state);
+        }
+      }
+    }
+
+    // 開始新連線或發生斷線時，讓舊連線留下的排隊工作全部失效。
+    // 這也會解除「校時／自我測試途中斷線」造成的永久忙碌狀態。
+    function invalidateBleSession() {
+      bleConnectionGeneration += 1;
+      bleOperationQueue = Promise.resolve();
+      clearTimeout(settingTimer);
+      settingTimer = null;
+      pendingMode = null;
+      modeDrainToken += 1;
+      modeSendRunning = false;
+      modeRequestSequence += 1;
+      pendingSettings = {};
+      settingsDrainToken += 1;
+      settingsSendRunning = false;
+      settingsRequestSequence += 1;
+      controlRunToken += 1;
+      controlBusy = false;
+      refreshInProgress = false;
+      bleCommandCharacteristic = null;
+      bleStateCharacteristic = null;
+      return bleConnectionGeneration;
+    }
+
+    function handleBluetoothDisconnected(event) {
+      if (event?.target && event.target !== bleDevice) return;
+      if (event?.target?.gatt?.connected) return;
+      invalidateBleSession();
+      updateBluetoothUi('藍牙已中斷；可按上方按鈕重新連線。');
+      $('#deviceDot').classList.remove('good');
+      $('#deviceStatus').textContent = '藍牙已中斷';
+    }
+
+    function queueBleOperation(operation) {
+      const generation = bleConnectionGeneration;
+      const run = () => {
+        if (generation !== bleConnectionGeneration) {
+          throw new Error('藍牙連線已更新，舊指令已取消');
+        }
+        return operation(generation);
+      };
+      const result = bleOperationQueue.then(run, run);
+      bleOperationQueue = result.catch(() => {});
+      return result;
+    }
+
+    function requireCurrentConnection(generation) {
+      if (generation !== bleConnectionGeneration) {
+        throw new Error('藍牙連線已更新，舊指令已取消');
+      }
+      if (!bleIsConnected()) throw new Error('藍牙尚未連線');
+    }
+
+    async function readBleStateDirect(generation = bleConnectionGeneration) {
+      requireCurrentConnection(generation);
+      const characteristic = bleStateCharacteristic;
+      const value = await characteristic.readValue();
+      requireCurrentConnection(generation);
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      const text = new TextDecoder().decode(bytes).replace(/\0+$/, '');
+      const payload = JSON.parse(text);
+      if (!Array.isArray(payload?.d)) return payload;
+      if (payload.v !== 1 || payload.d.length < 25) throw new Error('C3 狀態封包版本不相容');
+      const d = payload.d;
+      return {
+        mode: d[0], brightness: d[1], eyeKelvin: d[2], moodPalette: d[3], moodShade: d[4],
+        wakeMinutes: d[5], wakeLapSeconds: d[6], wakeProgress: d[7], currentLimitMa: d[8],
+        estimatedCurrentMa: d[9], powerScalePercent: d[10], ledReady: d[11],
+        lastLedWriteOk: d[12], selfTestActive: d[13], proximityReady: d[14],
+        proximityRaw: d[15], maskWorn: d[16], standby: d[17], sliderReady: d[18],
+        sliderPosition: d[19],
+        time: { epoch: d[20], valid: d[21], timezoneOffsetMinutes: d[22], source: d[23] },
+        freeHeap: d[24]
+      };
+    }
+
+    function readBleState() {
+      return queueBleOperation(generation => readBleStateDirect(generation));
+    }
+
+    function backgroundConfirmationCurrent(modeSequence, settingsSequence, controlToken) {
+      return modeSequence === modeRequestSequence &&
+        settingsSequence === settingsRequestSequence &&
+        controlToken === controlRunToken;
+    }
+
+    function backgroundControlsIdle() {
+      return !controlBusy && !modeSendRunning && pendingMode === null &&
+        !settingsSendRunning && settingTimer === null &&
+        Object.keys(pendingSettings).length === 0;
+    }
+
+    // 模式指令先快速送出；稍後在背景核對 C3，避免按鈕被回讀流程鎖住。
+    function scheduleModeConfirmation(requestedMode) {
+      const requestSequence = ++modeRequestSequence;
+      const settingsSequence = settingsRequestSequence;
+      const controlToken = controlRunToken;
+      setTimeout(async () => {
+        try {
+          let latest = null;
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            latest = await api('/api/state');
+            if (!backgroundConfirmationCurrent(
+                requestSequence, settingsSequence, controlToken)) return;
+            if (latest.mode === requestedMode || latest.standby) break;
+            await new Promise(resolve => setTimeout(resolve, 150));
+          }
+          if (!backgroundConfirmationCurrent(
+              requestSequence, settingsSequence, controlToken) ||
+              !backgroundControlsIdle()) return;
+          render(latest);
+          if (latest.mode !== requestedMode) {
+            const message = latest.standby
+              ? '切換未執行：紅外線判定眼罩在待機，燈光保持關閉。'
+              : `切換未完成：C3 目前仍是 ${modeLabels[latest.mode] || latest.mode}。`;
+            setControlNotice(message, 'warn');
+            toast(message);
+          }
+        } catch (error) {
+          if (backgroundConfirmationCurrent(
+              requestSequence, settingsSequence, controlToken)) {
+            toast(`背景狀態確認失敗：${error.message}`);
+          }
+        }
+      }, 450);
+    }
+
+    const settingLabels = {
+      brightness: '亮度',
+      eyeKelvin: '色溫',
+      moodPalette: '色盤',
+      moodShade: '顏色深淺',
+      wakeMinutes: '喚醒時間',
+      wakeLapSeconds: '每圈秒數',
+      currentLimitMa: '電流上限'
+    };
+
+    function settingsMatch(latest, requestedSettings) {
+      return Object.entries(requestedSettings)
+        .every(([key, value]) => Number(latest[key]) === Number(value));
+    }
+
+    // 快速連續調整時只核對最後一組完整設定，不讓背景狀態蓋掉較新的畫面操作。
+    function scheduleSettingsConfirmation(requestedSettings) {
+      const requestSequence = settingsRequestSequence;
+      const modeSequence = modeRequestSequence;
+      const controlToken = controlRunToken;
+      setTimeout(async () => {
+        try {
+          let latest = null;
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            latest = await api('/api/state');
+            if (!backgroundConfirmationCurrent(
+                modeSequence, requestSequence, controlToken)) return;
+            if (settingsMatch(latest, requestedSettings) || latest.standby) break;
+            await new Promise(resolve => setTimeout(resolve, 150));
+          }
+          if (!backgroundConfirmationCurrent(
+              modeSequence, requestSequence, controlToken) ||
+              !backgroundControlsIdle()) return;
+          render(latest);
+          if (!settingsMatch(latest, requestedSettings)) {
+            const mismatches = Object.entries(requestedSettings)
+              .filter(([key, value]) => Number(latest[key]) !== Number(value))
+              .map(([key]) => settingLabels[key] || key)
+              .join('、');
+            const message = latest.standby
+              ? '設定未變更：紅外線判定眼罩在待機。'
+              : `設定未確認：C3 尚未套用${mismatches}。`;
+            setControlNotice(message, 'warn');
+            toast(message);
+          }
+        } catch (error) {
+          if (backgroundConfirmationCurrent(
+              modeSequence, requestSequence, controlToken)) {
+            toast(`設定背景確認失敗：${error.message}`);
+          }
+        }
+      }, 450);
+    }
+
+    async function writeBleCommandDirect(command, generation) {
+      requireCurrentConnection(generation);
+      const characteristic = bleCommandCharacteristic;
+      const bytes = new TextEncoder().encode(command);
+      if (bytes.length > 63) throw new Error('藍牙指令過長');
+      // 實機比較結果：Windows 的有回覆寫入偶爾會延後約 2 秒；無回覆寫入只要
+      // 每筆保留 35 ms，模式約 0.1 秒即可確認，完整設定也不會漏封包。
+      if (characteristic.properties.writeWithoutResponse &&
+          characteristic.writeValueWithoutResponse) {
+        await characteristic.writeValueWithoutResponse(bytes);
+      } else if (characteristic.properties.write && characteristic.writeValueWithResponse) {
+        await characteristic.writeValueWithResponse(bytes);
+      } else {
+        await characteristic.writeValue(bytes);
+      }
+      // Windows 在兩筆 GATT 寫入完全相鄰時仍可能漏掉後一筆；35 ms 不會造成肉眼延遲。
+      await new Promise(resolve => setTimeout(resolve, 35));
+      requireCurrentConnection(generation);
+    }
+
+    function commandStateMatches(path, data, next) {
+      if (path === '/api/mode') return next.mode === data.mode;
+      if (path === '/api/settings') {
+        return Object.entries(data).every(([key, value]) => Number(next[key]) === Number(value));
+      }
+      if (path === '/api/time/sync') return Boolean(next.time?.valid && next.time?.source === 'phone');
+      if (path === '/api/wake/restart') return next.mode === 'wake';
+      if (path === '/api/self-test') return Boolean(next.selfTestActive);
+      return true;
+    }
+
+    function commandNeedsWornMask(path, data) {
+      if (path === '/api/mode') return data.mode !== 'off';
+      return ['/api/settings', '/api/wake/restart', '/api/self-test'].includes(path);
+    }
+
+    async function waitForCommandState(path, data, generation) {
+      let latest = null;
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 160 : 140));
+        latest = await readBleStateDirect(generation);
+        if (latest.standby && commandNeedsWornMask(path, data)) {
+          throw new Error('眼罩目前在待機，請先讓紅外線感測器確認已戴上');
+        }
+        if (commandStateMatches(path, data, latest)) return latest;
+      }
+      throw new Error('ESP32-C3 沒有在時間內確認這個指令');
+    }
+
+    async function bleApi(path, method, data) {
+      const commands = [];
+      if (path === '/api/state') return readBleState();
+      if (path === '/api/mode') commands.push(`M:${data.mode}`);
+      else if (path === '/api/settings') {
+        const merged = { ...state, ...data };
+        const settingBits = {
+          brightness: 1, eyeKelvin: 2, moodPalette: 4, moodShade: 8,
+          wakeMinutes: 16, wakeLapSeconds: 32, currentLimitMa: 64
+        };
+        const fieldMask = Object.keys(data).reduce(
+          (mask, key) => mask | (settingBits[key] || 0), 0
+        );
+        if (fieldMask === 0) throw new Error('沒有可傳送的設定欄位');
+        commands.push(`C:${fieldMask},${merged.brightness},${merged.eyeKelvin},${merged.moodPalette},${merged.moodShade},${merged.wakeMinutes},${merged.wakeLapSeconds},${merged.currentLimitMa}`);
+      } else if (path === '/api/time/sync') {
+        commands.push(`T:${Math.floor(Number(data.epochMs) / 1000)},${Number(data.timezoneOffsetMinutes)}`);
+      } else if (path === '/api/wake/restart') commands.push('R');
+      else if (path === '/api/self-test') commands.push('X');
+      else {
+        throw new Error(`藍牙尚未支援 ${path}`);
+      }
+
+      return queueBleOperation(async generation => {
+        for (const command of commands) await writeBleCommandDirect(command, generation);
+        if (path === '/api/mode' && state) {
+          // 模式按鈕不阻塞等待多次 BLE 回讀；先立即更新畫面，稍後再同步 C3 真實狀態。
+          scheduleModeConfirmation(data.mode);
+          return { ...state, mode: data.mode, selfTestActive: false };
+        }
+        if (path === '/api/settings' && state) {
+          const normalized = Object.fromEntries(
+            Object.entries(data).map(([key, value]) => [key, Number(value)])
+          );
+          return { ...state, ...normalized };
+        }
+        return waitForCommandState(path, data, generation);
+      });
+    }
+
+    async function connectBluetooth() {
+      if (!window.isSecureContext || !('bluetooth' in navigator)) {
+        throw new Error('請用 Android Chrome 的 HTTPS 頁面，或電腦 Chrome 的 localhost 開啟 Demo');
+      }
+      if (bleDevice) {
+        bleDevice.removeEventListener('gattserverdisconnected', handleBluetoothDisconnected);
+      }
+      const generation = invalidateBleSession();
+      const requestedDevice = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'AuraWake' }],
+        optionalServices: [BLE_SERVICE_UUID]
+      });
+      if (generation !== bleConnectionGeneration) throw new Error('藍牙連線已取消');
+      bleDevice = requestedDevice;
+      bleDevice.addEventListener('gattserverdisconnected', handleBluetoothDisconnected);
+      const gatt = await bleDevice.gatt.connect();
+      if (generation !== bleConnectionGeneration) throw new Error('藍牙連線已取消');
+      const service = await gatt.getPrimaryService(BLE_SERVICE_UUID);
+      const commandCharacteristic = await service.getCharacteristic(BLE_COMMAND_UUID);
+      const stateCharacteristic = await service.getCharacteristic(BLE_STATE_UUID);
+      if (generation !== bleConnectionGeneration || !gatt.connected) {
+        throw new Error('藍牙連線已取消');
+      }
+      bleCommandCharacteristic = commandCharacteristic;
+      bleStateCharacteristic = stateCharacteristic;
+      updateBluetoothUi(`已連接 ${bleDevice.name || 'AuraWake-C3'}，現在所有光效與校時都走藍牙。`);
+      render(await readBleState());
+    }
+
+    async function api(path, method = 'GET', data = null) {
+      if (demoMode) {
+        await new Promise(resolve => setTimeout(resolve, 120));
+        if (path === '/api/state') return structuredClone(demoState);
+        if (path === '/api/mode') demoState.mode = data.mode;
+        Object.assign(demoState, data || {});
+        return structuredClone(demoState);
+      }
+      if (!bleIsConnected()) throw new Error('請先連接 AuraWake-C3');
+      return bleApi(path, method, data || {});
+    }
+
+    function moodShadeLabel(value) {
+      if (value < 35) return '深色';
+      if (value > 65) return '淺色';
+      return '原色';
+    }
+
+    function setValue(id, value, suffix = '') {
+      const input = $('#' + id);
+      if (document.activeElement !== input) input.value = value;
+      const output = $('#' + id + 'Out');
+      if (output) output.textContent = `${value}${suffix}`;
+    }
+
+    function render(next) {
+      state = next;
+      deviceEpochAtFetch = Number(next.time?.epoch || 0);
+      browserMsAtFetch = Date.now();
+      $('#deviceDot').classList.toggle('good', true);
+      $('#deviceStatus').textContent = demoMode ? '展示模式' : (bleIsConnected() ? '藍牙已連線' : '裝置已連線');
+      $('#bluetoothPill').textContent = bleIsConnected() ? '藍牙：已連線' : '藍牙：未連線';
+      const worn = Boolean(next.proximityReady && next.maskWorn && !next.standby);
+      $$('.mode').forEach(button => {
+        button.disabled = button.dataset.mode !== 'off' && !worn;
+      });
+      $('#wearPill').textContent = next.proximityReady === false
+        ? '配戴：感測器異常'
+        : (worn ? '配戴：已戴上' : '配戴：待機');
+      const powerLimited = Number(next.powerScalePercent) < 100;
+      $('#powerPill').textContent = `LED：${next.estimatedCurrentMa} mA${powerLimited ? ' · 已限流' : ''}`;
+      $('#timeSource').textContent = next.time.valid ? `來源：${next.time.source}` : '尚未同步';
+      $('#diagLed').textContent = next.ledReady && next.lastLedWriteOk ? '正常' : '需檢查';
+      $('#diagHeap').textContent = `${Math.round(next.freeHeap / 1024)} KB`;
+      $('#diagScale').textContent = `${next.powerScalePercent}%${powerLimited ? '（1200 mA 安全限流中）' : ''}`;
+      $('#diagSlider').textContent = !next.sliderReady
+        ? '未偵測'
+        : (Number(next.sliderPosition) >= 0 ? `觸控位置 ${next.sliderPosition}` : '已連線');
+      $('#selfTest').disabled = next.selfTestActive;
+      $('#selfTest').textContent = next.selfTestActive ? '測試進行中…' : '低亮度 RGB 測試';
+
+      const brightnessLimit = modeBrightnessLimits[next.mode] ?? 100;
+      const effectiveBrightness = Math.min(Number(next.brightness), brightnessLimit);
+      $('#brightness').max = brightnessLimit;
+      $('#brightnessLabel').textContent = next.mode === 'eye'
+        ? '亮度（舒適光最高 45%）'
+        : (next.mode === 'mood' ? '亮度（心情光最高 80%）' : '主亮度');
+      setValue('brightness', effectiveBrightness, '%');
+      setValue('eyeKelvin', next.eyeKelvin, ' K');
+      setValue('wakeMinutes', next.wakeMinutes, ' 分鐘');
+      setValue('wakeLapSeconds', next.wakeLapSeconds, ' 秒');
+      setValue('moodShade', next.moodShade);
+      $('#moodShadeOut').textContent = moodShadeLabel(next.moodShade);
+      $('#wakeProgress').style.width = `${Math.round(next.wakeProgress * 100)}%`;
+      $('#wakeProgressOut').textContent = `${Math.round(next.wakeProgress * 100)}%`;
+
+      $$('.mode').forEach(button => button.classList.toggle('active', button.dataset.mode === next.mode));
+      $$('.panel').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === next.mode));
+      $$('.swatch').forEach(button => button.classList.toggle('active', Number(button.dataset.palette) === next.moodPalette));
+      $('#modeHint').textContent = modeLabels[next.mode] || '未知模式';
+      if (controlBusy || modeSendRunning || settingsSendRunning || settingTimer !== null) {
+        setControlNotice('正在等待 AuraWake-C3 確認指令…', 'busy');
+      } else if (!next.proximityReady) {
+        setControlNotice('紅外線感測器未就緒，為了安全已停用燈光控制。', 'warn');
+      } else if (!worn) {
+        setControlNotice(`眼罩目前在待機（紅外線值 ${next.proximityRaw}）。請戴上眼罩，或測試時遮住紅外線感測面約 1 秒。`, 'warn');
+      } else {
+        setControlNotice(`紅外線已確認配戴（數值 ${next.proximityRaw}），現在可以控制燈光。`, 'good');
+      }
+    }
+
+    async function refresh(showError = false) {
+      if (refreshInProgress || controlBusy || modeSendRunning || settingsSendRunning ||
+          settingTimer !== null || Object.keys(pendingSettings).length > 0) return;
+      if (!demoMode && !bleIsConnected()) {
+        $('#deviceDot').classList.remove('good');
+        $('#deviceStatus').textContent = '等待藍牙';
+        return;
+      }
+      const generation = bleConnectionGeneration;
+      const settingsSequence = settingsRequestSequence;
+      const modeSequence = modeRequestSequence;
+      refreshInProgress = true;
+      try {
+        const next = await api('/api/state');
+        const noNewControl = settingsSequence === settingsRequestSequence &&
+          modeSequence === modeRequestSequence &&
+          !controlBusy && !modeSendRunning && !settingsSendRunning &&
+          settingTimer === null && Object.keys(pendingSettings).length === 0;
+        if ((demoMode || generation === bleConnectionGeneration) && noNewControl) {
+          render(next);
+        }
+      } catch (error) {
+        if (!demoMode && generation !== bleConnectionGeneration) return;
+        $('#deviceDot').classList.remove('good');
+        $('#deviceStatus').textContent = '裝置離線';
+        if (showError) toast(`無法連線：${error.message}`);
+      } finally {
+        if (demoMode || generation === bleConnectionGeneration) {
+          refreshInProgress = false;
+        }
+      }
+    }
+
+    function queueSettings(values) {
+      if (!requireLightingReady()) {
+        if (state) render(state);
+        return;
+      }
+      pendingSettings = { ...pendingSettings, ...values };
+      settingsRequestSequence += 1;
+      if (state) render({ ...state, ...values });
+      clearTimeout(settingTimer);
+      settingTimer = setTimeout(() => {
+        settingTimer = null;
+        void drainSettingsChanges();
+      }, 60);
+    }
+
+    // 合併滑桿與色盤的快速操作；傳送途中若又有新值，下一輪只送最新值。
+    async function drainSettingsChanges() {
+      if (settingsSendRunning) return;
+      settingsSendRunning = true;
+      const runToken = ++settingsDrainToken;
+      const generation = bleConnectionGeneration;
+      const confirmationValues = {};
+      try {
+        while (runToken === settingsDrainToken &&
+               generation === bleConnectionGeneration &&
+               Object.keys(pendingSettings).length > 0) {
+          const batch = pendingSettings;
+          pendingSettings = {};
+          Object.assign(confirmationValues, batch);
+          try {
+            await api('/api/settings', 'POST', batch);
+          } catch (error) {
+            if (runToken === settingsDrainToken &&
+                generation === bleConnectionGeneration) {
+              toast(`設定失敗：${error.message}`);
+            }
+          }
+        }
+        if (runToken === settingsDrainToken &&
+            generation === bleConnectionGeneration &&
+            Object.keys(confirmationValues).length > 0) {
+          scheduleSettingsConfirmation(confirmationValues);
+        }
+      } finally {
+        if (runToken === settingsDrainToken) {
+          settingsSendRunning = false;
+          if (state) render(state);
+        }
+      }
+    }
+
+    // 快速連點時只保留最後選擇，不把過時的模式全部塞進 BLE 佇列。
+    async function drainModeChanges() {
+      if (modeSendRunning) return;
+      modeSendRunning = true;
+      const runToken = ++modeDrainToken;
+      const generation = bleConnectionGeneration;
+      try {
+        while (runToken === modeDrainToken &&
+               generation === bleConnectionGeneration &&
+               pendingMode !== null) {
+          const requestedMode = pendingMode;
+          pendingMode = null;
+          try {
+            const next = await api('/api/mode', 'POST', { mode: requestedMode });
+            if (runToken === modeDrainToken &&
+                generation === bleConnectionGeneration &&
+                pendingMode === null && state?.mode === requestedMode) render(next);
+          } catch (error) {
+            if (runToken === modeDrainToken && generation === bleConnectionGeneration) {
+              toast(`切換失敗：${error.message}`);
+            }
+          }
+        }
+      } finally {
+        if (runToken === modeDrainToken) {
+          modeSendRunning = false;
+          if (state) render(state);
+        }
+      }
+    }
+
+    $$('.mode').forEach(button => button.addEventListener('click', () => {
+      const requestedMode = button.dataset.mode;
+      if (requestedMode !== 'off' && !requireLightingReady()) return;
+      modeRequestSequence += 1;
+      pendingMode = requestedMode;
+      if (state) render({ ...state, mode: requestedMode, selfTestActive: false });
+      setControlNotice('模式指令傳送中…', 'busy');
+      void drainModeChanges();
+    }));
+
+    $$('.swatch').forEach(button => button.addEventListener('click', () => {
+      if (!requireLightingReady()) return;
+      const palette = Number(button.dataset.palette);
+      queueSettings({ moodPalette: palette });
+    }));
+
+    ['brightness', 'eyeKelvin', 'wakeMinutes', 'wakeLapSeconds', 'moodShade'].forEach(id => {
+      $('#' + id).addEventListener('input', event => {
+        const value = Number(event.target.value);
+        queueSettings({ [id]: value });
+      });
+    });
+
+    $('#restartWake').addEventListener('click', async () => {
+      if (!requireLightingReady()) return;
+      await runControl(async () => {
+        render(await api('/api/wake/restart', 'POST'));
+        toast('喚醒循環已重新開始');
+      }, '重新開始失敗');
+    });
+
+    $('#syncTime').addEventListener('click', async () => {
+      await runControl(async () => {
+        render(await api('/api/time/sync', 'POST', {
+          epochMs: Date.now(),
+          timezoneOffsetMinutes: -new Date().getTimezoneOffset()
+        }));
+        toast('ESP32-C3 時間已校準');
+      }, '校時失敗');
+    });
+
+    $('#selfTest').addEventListener('click', async () => {
+      if (!requireLightingReady()) return;
+      await runControl(async () => {
+        render(await api('/api/self-test', 'POST'));
+        toast('前 8 顆 LED 將依序顯示低亮度紅、綠、藍');
+        setTimeout(refresh, 2400);
+      }, '測試失敗');
+    });
+
+    $('#connectBluetooth').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      if (bleIsConnected()) {
+        bleDevice.gatt.disconnect();
+        return;
+      }
+      button.disabled = true;
+      button.textContent = '連線中…';
+      try {
+        await connectBluetooth();
+        toast('AuraWake-C3 藍牙連線成功');
+      } catch (error) {
+        updateBluetoothUi(`藍牙連線失敗：${error.message}`);
+        toast(`藍牙連線失敗：${error.message}`);
+      } finally {
+        button.disabled = false;
+        updateBluetoothUi();
+      }
+    });
+
+    setInterval(() => {
+      if (!deviceEpochAtFetch) return;
+      const date = new Date((deviceEpochAtFetch * 1000) + (Date.now() - browserMsAtFetch));
+      $('#clock').textContent = date.toLocaleTimeString('zh-TW', { hour12: false });
+      $('#clockDate').textContent = date.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+    }, 250);
+
+    if (window.isSecureContext && 'bluetooth' in navigator) {
+      updateBluetoothUi('按「連接 AuraWake-C3」，在裝置清單選擇眼罩即可。');
+    } else {
+      $('#connectBluetooth').disabled = true;
+      updateBluetoothUi('此頁面環境不能開啟藍牙。請用 Android Chrome 的 HTTPS 頁面，或在電腦以 localhost 開啟 Demo。');
+    }
+    refresh(demoMode);
+    // C3 每 750 ms 更新一次感測狀態；網頁每秒同步，減少待機狀態過期。
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# Local build output and caches
+.build/
+**/node_modules/
+**/dist/
+**/.next/
+**/.vinext/
+**/.wrangler/
+**/.sites-runtime/
+**/work/
+**/outputs/
+**/__pycache__/
+*.pyc
+*.log
+.DS_Store
+
+# Local diagnostics, recordings and temporary publishing helpers
+AuraWake_Smart_Mask/diagnostics/
+AuraWake_Smart_Mask/.codex-site-tools/
+AuraWake_Smart_Mask/.codex-site-publish-excludes
+.agents/
+
+# Credentials and local environment settings
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
