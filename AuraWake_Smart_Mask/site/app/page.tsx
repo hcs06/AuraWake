@@ -179,8 +179,8 @@ const defaultState: DeviceState = {
   moodBreathing: false,
   wakeAlarmEpoch: 0,
   wakeAlarmRunning: false,
-  wakeMinutes: 20,
-  wakeLapSeconds: 8,
+  wakeMinutes: 15,
+  wakeLapSeconds: 30,
   wakeProgress: 0,
   currentLimitMa: 1200,
   estimatedCurrentMa: 0,
@@ -1118,14 +1118,14 @@ export default function Home() {
 
         <div className="settings-grid">
           <article className="panel main-panel">
-            <PanelTitle index="☀" title="定時喚醒" subtitle="設定最終起床時間，提前 35 分鐘開始模擬日出。" />
+            <PanelTitle index="☀" title="定時喚醒" subtitle="設定最終起床時間，提前 20 分鐘開始模擬日出。" />
             <label htmlFor="wake-time">最終起床時間</label>
             <input id="wake-time" type="time" value={wakeTime} onChange={(event) => setWakeTime(event.target.value)} disabled={status !== "connected"} />
-            <p className="info-note">固定 30 分鐘漸亮、跑馬燈每圈 30 秒；完成後維持白天光，直到關燈或拿掉眼罩。時間已過會設定為明天。</p>
+            <p className="info-note">固定 15 分鐘漸亮、跑馬燈每圈 30 秒；完成後維持白天光，直到關燈或拿掉眼罩。時間已過會設定為明天。</p>
             <button className="secondary" disabled={status !== "connected" || !wakeTime} onClick={() => void scheduleWake()}>儲存喚醒時間</button>
             {deviceState.wakeAlarmEpoch > 0 && <>
               <p>起床：{new Date(deviceState.wakeAlarmEpoch * 1000).toLocaleString("zh-TW")}<br />
-                開始日出：{new Date((deviceState.wakeAlarmEpoch - 2100) * 1000).toLocaleString("zh-TW")}<br />
+                開始日出：{new Date((deviceState.wakeAlarmEpoch - (deviceState.wakeMinutes + 5) * 60) * 1000).toLocaleString("zh-TW")}<br />
                 {deviceState.wakeAlarmRunning ? "日出進行中／完成後持續亮燈" : "等待開始（請保持供電並配戴眼罩）"}</p>
               <button className="secondary" disabled={status !== "connected"} onClick={() => void runConfirmedControl("H:0", (state) => state.wakeAlarmEpoch === 0, "已取消定時喚醒")}>取消定時喚醒</button>
             </>}
@@ -1135,7 +1135,7 @@ export default function Home() {
             {deviceState.mode === "wake" && (
               <>
                 <PanelTitle index="01" title="自然喚醒" subtitle="亮度與色溫會隨總時間連續提升。" />
-                <p className="info-note">30 分鐘日出 · 每圈 30 秒 · 完成後保持白天光。觸控滑動只調整整體亮度，長按可關燈。</p>
+                <p className="info-note">15 分鐘日出 · 每圈 30 秒 · 完成後保持白天光。觸控滑動只調整整體亮度，長按可關燈。</p>
                 <div className="progress-row"><span>喚醒進度</span><strong>{wakeProgressPercent.toFixed(1)}%</strong></div>
                 <div className="progress-track"><span style={{ width: `${wakeProgressPercent}%` }} /></div>
                 <button

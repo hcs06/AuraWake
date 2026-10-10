@@ -27,14 +27,14 @@ async def main():
             now = int(time.time())
             await write(f"T:{now},480")
             await write("B:12")
-            target = int(time.time()) + 2103
+            target = int(time.time()) + 1203
             await write(f"H:{target}")
             before = await state()
             assert before[0] == "off" and before[26] == target and not before[27], before
             await asyncio.sleep(4)
             started = await state()
-            assert started[0] == "wake" and started[27] and started[5:7] == [30,30], started
-            print("PASS: 提前35分鐘開始，固定30分鐘／每圈30秒")
+            assert started[0] == "wake" and started[27] and started[5:7] == [15,30], started
+            print("PASS: 提前20分鐘開始，固定15分鐘／每圈30秒")
             await client.disconnect()
             await asyncio.sleep(1)
             await client.connect()
@@ -42,7 +42,7 @@ async def main():
             assert resumed[0] == "wake" and resumed[27], resumed
             print("PASS: 斷線再連線仍繼續喚醒")
             await write("H:0")
-            # 起床時間只剩兩分鐘：已超過30分鐘日出，應保持完整白天光。
+            # 起床時間只剩兩分鐘：已超過15分鐘日出，應保持完整白天光。
             await write(f"H:{int(time.time())+120}")
             await asyncio.sleep(.9)
             final = await state()

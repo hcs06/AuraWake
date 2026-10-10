@@ -1,0 +1,55 @@
+name: Build ESP32-C3 firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'AuraWake_Smart_Mask/*.ino'
+      - 'AuraWake_Smart_Mask/*.h'
+      - 'AuraWake_Smart_Mask/*.cpp'
+      - '.github/workflows/firmware.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02 # v2.0.0
+        with:
+          version: '1.5.1'
+      - name: Install pinned ESP32 board package
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.11 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile firmware only (do not scan website dependencies)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sketch="$RUNNER_TEMP/AuraWake_Smart_Mask"
+          mkdir -p "$sketch" firmware
+          find AuraWake_Smart_Mask -maxdepth 1 -type f \( -name '*.ino' -o -name '*.h' -o -name '*.cpp' \) -exec cp {} "$sketch/" \;
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir firmware "$sketch"
+          printf '%s\n' "$GITHUB_SHA" > firmware/SOURCE_COMMIT.txt
+          printf '%s\n' 'esp32:esp32:esp32c3:CDCOnBoot=cdc' 'Arduino CLI 1.5.1 / ESP32 core 3.3.11' > firmware/BUILD_INFO.txt
+          cd firmware
+          sha256sum *.bin > SHA256SUMS.txt
+      - name: Save downloadable firmware (30 days)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: AuraWake-ESP32C3-firmware
+          path: |
+            firmware/*.bin
+            firmware/*.txt
+          if-no-files-found: error
+          retention-days: 30

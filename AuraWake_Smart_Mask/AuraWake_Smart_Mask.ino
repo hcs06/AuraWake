@@ -88,9 +88,9 @@ Preferences preferences;
 uint32_t lastFrameMs = 0;
 uint32_t modeEnteredMs = 0;
 uint32_t wakeStartedMs = 0;
-constexpr uint32_t WAKE_DURATION_MS = 30UL * 60000UL;
+constexpr uint32_t WAKE_DURATION_MS = 15UL * 60000UL;
 constexpr uint32_t WAKE_LAP_MS = 30000UL;
-constexpr uint32_t WAKE_LEAD_SECONDS = 35UL * 60UL;
+constexpr uint32_t WAKE_LEAD_SECONDS = 20UL * 60UL;
 uint32_t wakeAlarmEpoch = 0;  // 最終起床時間；0 表示未排程。
 bool wakeAlarmRunning = false;
 bool startupOk = false;
@@ -224,7 +224,7 @@ String buildBleStateJson() {
   json += ',';
   json += settings.moodShade;
   json += ',';
-  json += 30;
+  json += WAKE_DURATION_MS / 60000UL;
   json += ',';
   json += 30;
   json += ',';
