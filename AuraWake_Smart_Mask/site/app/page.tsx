@@ -180,7 +180,7 @@ const defaultState: DeviceState = {
   wakeAlarmEpoch: 0,
   wakeAlarmRunning: false,
   wakeMinutes: 15,
-  wakeLapSeconds: 30,
+  wakeLapSeconds: 15,
   wakeProgress: 0,
   currentLimitMa: 1200,
   estimatedCurrentMa: 0,
@@ -303,6 +303,13 @@ export default function Home() {
   const [notice, setNotice] = useState("請先連線智慧眼罩");
   const [now, setNow] = useState(() => new Date());
   const [wakeTime, setWakeTime] = useState("07:00");
+  const [activeTab, setActiveTab] = useState<"wake" | "sleep">("wake");
+  const pageSwipeStart = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (deviceState.mode === "wake") setActiveTab("wake");
+    else if (deviceState.mode === "eye" || deviceState.mode === "mood") setActiveTab("sleep");
+    // 關燈不切換分頁，也不代表取消定時喚醒。
+  }, [deviceState.mode, deviceState.wakeAlarmRunning]);
   const [clockAnchor, setClockAnchor] = useState({ epoch: 0, receivedAt: 0 });
   const deviceStateRef = useRef<DeviceState>(defaultState);
   const deviceRef = useRef<BleDevice | null>(null);
@@ -721,7 +728,7 @@ export default function Home() {
     if (typeof normalized.brightness === "number") {
       normalized.brightness = Math.min(
         MODE_BRIGHTNESS_LIMITS[deviceStateRef.current.mode],
-        Math.max(1, normalized.brightness),
+        Math.max(7, normalized.brightness),
       );
     }
     pendingSettings.current = { ...pendingSettings.current, ...normalized };
@@ -1049,7 +1056,7 @@ export default function Home() {
     status === "connected" ? "已連線" : status === "connecting" ? "連線中" : status === "unsupported" ? "不支援" : "未連線";
   const isWorn = lightingReady(deviceState);
   const brightnessLimit = MODE_BRIGHTNESS_LIMITS[deviceState.mode];
-  const visibleBrightness = Math.min(deviceState.brightness, brightnessLimit);
+  const visibleBrightness = Math.max(7, Math.min(deviceState.brightness, brightnessLimit));
   const powerRemapped = deviceState.powerScalePercent < 100;
   const wakeProgressPercent = Math.min(
     100,
@@ -1095,14 +1102,61 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="control-shell" aria-labelledby="mode-heading">
+      <section className="control-shell" aria-labelledby="mode-heading"
+        onTouchStart={(event) => {
+          if ((event.target as HTMLElement).closest("input, button, a, select, textarea, [role=slider]")) {
+            pageSwipeStart.current = null;
+            return;
+          }
+          const touch = event.touches[0];
+          pageSwipeStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+        }}
+        onTouchEnd={(event) => {
+          const start = pageSwipeStart.current;
+          pageSwipeStart.current = null;
+          const touch = event.changedTouches[0];
+          if (!start || !touch) return;
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            setActiveTab(dx < 0 ? "sleep" : "wake");
+          }
+        }}
+        onTouchCancel={() => { pageSwipeStart.current = null; }}>
         <div className="section-heading">
-          <div><p className="eyebrow">LIGHT MODES</p><h2 id="mode-heading">選擇光線模式</h2></div>
+          <div><p className="eyebrow">WAKE / SLEEP</p><h2 id="mode-heading">喚醒與睡前燈光</h2></div>
           <span className="live-chip"><i />即時控制</span>
         </div>
 
-        <div className="mode-grid">
-          {modeDetails.map((mode) => (
+        <div className="function-tabs" role="tablist" aria-label="眼罩功能分頁">
+          {(["wake", "sleep"] as const).map((tab) => (
+            <button key={tab} id={`tab-${tab}`} type="button" role="tab"
+              aria-selected={activeTab === tab} aria-controls="function-panel"
+              tabIndex={activeTab === tab ? 0 : -1}
+              className={activeTab === tab ? "active" : ""}
+              onClick={() => setActiveTab(tab)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  const next = tab === "wake" ? "sleep" : "wake";
+                  setActiveTab(next);
+                  document.getElementById(`tab-${next}`)?.focus();
+                }
+              }}>
+              <span>{tab === "wake" ? "☀ 定時喚醒" : "☾ 睡前燈光"}</span>
+              <small>{tab === "wake" ? "獨立排程" : "舒適光・心情光"}</small>
+            </button>
+          ))}
+        </div>
+        <p className="tab-hint">左右滑動內容空白處或點選分頁切換；調亮度不會切頁。</p>
+        <p className="alarm-badge" role="status">{deviceState.wakeAlarmRunning
+          ? "☀ 正在喚醒：此時長按關燈會停止這次喚醒。"
+          : deviceState.wakeAlarmEpoch > 0
+            ? `☀ 喚醒已設定：${new Date(deviceState.wakeAlarmEpoch * 1000).toLocaleString("zh-TW")}。關閉睡前燈光不會取消。`
+            : "尚未設定喚醒；請在定時喚醒分頁儲存起床時間。"}</p>
+        <div id="function-panel" role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+        <div className={`mode-grid ${activeTab === "wake" ? "wake-mode-grid" : "sleep-mode-grid"}`}>
+          {modeDetails.filter((mode) => activeTab === "wake" ? mode.id === "wake" : mode.id !== "wake").map((mode) => (
             <button
               key={mode.id}
               className={`mode-card ${deviceState.mode === mode.id ? "active" : ""}`}
@@ -1110,18 +1164,18 @@ export default function Home() {
               disabled={status !== "connected" || (mode.id !== "off" && !isWorn)}
             >
               <span className="mode-icon" aria-hidden="true">{mode.icon}</span>
-              <strong>{mode.title}</strong>
-              <small>{mode.caption}</small>
+              <strong>{mode.id === "wake" ? "立即預覽日出" : mode.id === "off" ? deviceState.mode === "wake" ? "停止目前喚醒" : "關閉睡前燈光" : mode.title}</strong>
+              <small>{mode.id === "wake" ? "立即播放，不等於設定起床時間" : mode.id === "off" && !deviceState.wakeAlarmRunning ? "保留已設定的喚醒" : mode.caption}</small>
             </button>
           ))}
         </div>
 
         <div className="settings-grid">
-          <article className="panel main-panel">
-            <PanelTitle index="☀" title="定時喚醒" subtitle="設定最終起床時間，提前 20 分鐘開始模擬日出。" />
+          {activeTab === "wake" && <article className="panel main-panel">
+            <PanelTitle index="☀" title="定時喚醒" subtitle="起床前 20 分鐘開始：15 分鐘模擬日出，再保持 5 分鐘白天光。" />
             <label htmlFor="wake-time">最終起床時間</label>
             <input id="wake-time" type="time" value={wakeTime} onChange={(event) => setWakeTime(event.target.value)} disabled={status !== "connected"} />
-            <p className="info-note">固定 15 分鐘漸亮、跑馬燈每圈 30 秒；完成後維持白天光，直到關燈或拿掉眼罩。時間已過會設定為明天。</p>
+            <p className="info-note">從全滅開始，光球依序跑過第 1～160 顆，每圈約 15 秒；尚未經過的燈不亮，經過後留下較暗且持續亮著的尾光。每圈逐步加亮、轉向白天色，15 分鐘後維持白天光，直到關燈或拿掉眼罩。起床時間已過會設定為明天。</p>
             <button className="secondary" disabled={status !== "connected" || !wakeTime} onClick={() => void scheduleWake()}>儲存喚醒時間</button>
             {deviceState.wakeAlarmEpoch > 0 && <>
               <p>起床：{new Date(deviceState.wakeAlarmEpoch * 1000).toLocaleString("zh-TW")}<br />
@@ -1129,13 +1183,13 @@ export default function Home() {
                 {deviceState.wakeAlarmRunning ? "日出進行中／完成後持續亮燈" : "等待開始（請保持供電並配戴眼罩）"}</p>
               <button className="secondary" disabled={status !== "connected"} onClick={() => void runConfirmedControl("H:0", (state) => state.wakeAlarmEpoch === 0, "已取消定時喚醒")}>取消定時喚醒</button>
             </>}
-            <p className="info-note">設定後可關閉網頁；C3 若斷電重開，需重新同步手機時間。</p>
-          </article>
+            <p className="info-note">儲存排程不會關閉睡前燈光。尚未開始喚醒時，長按只關掉當下燈光，不取消排程。設定後可關閉網頁；C3 若斷電重開，需重新同步手機時間。</p>
+          </article>}
           <article className="panel main-panel">
-            {deviceState.mode === "wake" && (
+            {activeTab === "wake" && deviceState.mode === "wake" && (
               <>
-                <PanelTitle index="01" title="自然喚醒" subtitle="亮度與色溫會隨總時間連續提升。" />
-                <p className="info-note">15 分鐘日出 · 每圈 30 秒 · 完成後保持白天光。觸控滑動只調整整體亮度，長按可關燈。</p>
+                <PanelTitle index="01" title="自然喚醒" subtitle="光球逐顆前進，留下不熄滅的尾光；每圈逐步加亮、轉向白天色。" />
+                <p className="info-note">15 分鐘日出 · 每圈約 15 秒 · 第 160 顆接回第 1 顆不額外停頓。完成後保持白天光，起床前預留 5 分鐘。觸控滑動只調整整體亮度，長按可關燈。</p>
                 <div className="progress-row"><span>喚醒進度</span><strong>{wakeProgressPercent.toFixed(1)}%</strong></div>
                 <div className="progress-track"><span style={{ width: `${wakeProgressPercent}%` }} /></div>
                 <button
@@ -1143,10 +1197,12 @@ export default function Home() {
                   disabled={!isWorn || status !== "connected"}
                   onClick={() => void runConfirmedControl("R", (state) => state.mode === "wake", "喚醒循環已重新開始", true)}
                 >重新開始循環</button>
+                <button className="secondary" disabled={status !== "connected"}
+                  onClick={() => selectMode("off")}>停止目前喚醒</button>
               </>
             )}
 
-            {deviceState.mode === "eye" && (
+            {activeTab === "sleep" && deviceState.mode === "eye" && (
               <>
                 <PanelTitle index="02" title="舒適護眼" subtitle="限制亮度並慢速淡入，減少近距離眩光。" />
                 <Range label="光色溫度" value={deviceState.eyeKelvin} min={2700} max={5000} step={100} suffix=" K" onChange={(value) => {
@@ -1159,7 +1215,7 @@ export default function Home() {
               </>
             )}
 
-            {deviceState.mode === "mood" && (
+            {activeTab === "sleep" && deviceState.mode === "mood" && (
               <>
                 <PanelTitle index="03" title="心情光線" subtitle="挑選情境色，再選擇恆亮或柔和呼吸。" />
                 <div className="palette-grid">
@@ -1210,18 +1266,25 @@ export default function Home() {
               </>
             )}
 
-            {deviceState.mode === "off" && (
+            {activeTab === "sleep" && deviceState.mode === "off" && (
               <div className="off-state">
                 <span aria-hidden="true">○</span>
-                <PanelTitle index="00" title="燈光已關閉" subtitle="藍牙仍會保持連線，隨時可以切換模式。" />
+                <PanelTitle index="00" title="睡前燈光已關閉" subtitle="已設定的喚醒仍會按時啟動；長按可重新開啟睡前燈光。" />
               </div>
+            )}
+            {activeTab === "wake" && deviceState.mode !== "wake" && (
+              <PanelTitle index="☀" title={deviceState.wakeAlarmEpoch > 0 ? "等待喚醒開始" : "設定你的起床時間"}
+                subtitle="舒適光、心情光與睡前關燈不會取消喚醒。只有取消排程，或喚醒已開始後手動停止，才會結束這次喚醒。" />
+            )}
+            {activeTab === "sleep" && deviceState.mode === "wake" && (
+              <PanelTitle index="☀" title="目前正在播放喚醒光" subtitle="切換舒適光、心情光或手動關燈會停止目前喚醒；只切換分頁不影響眼罩。" />
             )}
           </article>
 
           <aside className="panel side-panel">
-            <PanelTitle index="MASTER" title="主亮度" subtitle="所有燈光模式的輸出上限。" />
+            <PanelTitle index="MASTER" title="主亮度" subtitle="最低 7%，避免起始光球不亮；完全熄燈請選擇關閉燈光。" />
             <div className="brightness-value"><strong>{visibleBrightness}</strong><span>%</span></div>
-            <Range label={deviceState.mode === "eye" ? "亮度（舒適光最高 45%）" : deviceState.mode === "mood" ? "亮度（心情光最高 80%）" : "亮度"} hideValue value={visibleBrightness} min={1} max={brightnessLimit} suffix="%" onChange={(value) => {
+            <Range label={deviceState.mode === "eye" ? "亮度（舒適光最高 45%）" : deviceState.mode === "mood" ? "亮度（心情光最高 80%）" : "亮度"} hideValue value={visibleBrightness} min={7} max={brightnessLimit} suffix="%" onChange={(value) => {
               queueSettings({ brightness: value });
             }} onCommit={(value) => {
               queueSettings({ brightness: value });
@@ -1235,6 +1298,7 @@ export default function Home() {
             </div>
             {powerRemapped && <p className="limit-note">LED 已依 {deviceState.currentLimitMa} mA 安全上限重新映射；亮度滑桿全段仍有效。</p>}
           </aside>
+        </div>
         </div>
       </section>
 

@@ -33,8 +33,8 @@ async def main():
             assert before[0] == "off" and before[26] == target and not before[27], before
             await asyncio.sleep(4)
             started = await state()
-            assert started[0] == "wake" and started[27] and started[5:7] == [15,30], started
-            print("PASS: 提前20分鐘開始，固定15分鐘／每圈30秒")
+            assert started[0] == "wake" and started[27] and started[5:7] == [15,15], started
+            print("PASS: 提前20分鐘開始，固定15分鐘／每圈15秒")
             await client.disconnect()
             await asyncio.sleep(1)
             await client.connect()

@@ -11,6 +11,7 @@
 #include "AuraConfig.h"
 #include "InputDevices.h"
 #include "LedEngine.h"
+#include "WakePattern.h"
 
 // ============================================================
 // AuraWake 主程式
@@ -29,6 +30,7 @@ enum class AuraMode : uint8_t {
 void saveSettings();
 void scheduleSettingsSave(uint16_t delayMs = 650);
 void setMode(AuraMode mode, bool restartWake = true);
+void toggleLightPower();  // 長按只切換當下燈光，待執行的喚醒排程獨立保留。
 
 // 可以由手機調整、而且關機後仍要保留的設定。
 struct AuraSettings {
@@ -38,8 +40,8 @@ struct AuraSettings {
   uint8_t moodPalette = 2;                       // 心情光色盤編號 0～3
   uint8_t moodShade = 50;                        // 心情光深淺 0～100
   bool moodBreathing = false;                    // false=恆亮，true=柔和呼吸
-  uint8_t wakeMinutes = 20;                      // 完整喚醒要幾分鐘
-  uint8_t wakeLapSeconds = 8;                    // 跑馬燈一圈要幾秒
+  uint8_t wakeMinutes = 15;                      // 舊設定欄位保留相容；實際由 WakePattern 固定15分鐘
+  uint8_t wakeLapSeconds = 15;                   // 舊設定欄位保留相容；實際由 WakePattern 固定每圈15秒
   uint16_t currentLimitMa = AuraConfig::DEFAULT_CURRENT_LIMIT_MA;  // 電流上限
   int16_t timezoneOffsetMinutes = AuraConfig::DEFAULT_TIMEZONE_OFFSET_MINUTES;  // 時區
 };
@@ -88,9 +90,10 @@ Preferences preferences;
 uint32_t lastFrameMs = 0;
 uint32_t modeEnteredMs = 0;
 uint32_t wakeStartedMs = 0;
-constexpr uint32_t WAKE_DURATION_MS = 15UL * 60000UL;
-constexpr uint32_t WAKE_LAP_MS = 30000UL;
-constexpr uint32_t WAKE_LEAD_SECONDS = 20UL * 60UL;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 7;  // 主亮度最低7%，完全熄燈使用Off模式。
+constexpr uint32_t WAKE_DURATION_MS = AuraWakePattern::DURATION_MS;
+constexpr uint32_t WAKE_LAP_MS = AuraWakePattern::LAP_MS;
+constexpr uint32_t WAKE_LEAD_SECONDS = AuraWakePattern::LEAD_SECONDS;
 uint32_t wakeAlarmEpoch = 0;  // 最終起床時間；0 表示未排程。
 bool wakeAlarmRunning = false;
 bool startupOk = false;
@@ -226,7 +229,7 @@ String buildBleStateJson() {
   json += ',';
   json += WAKE_DURATION_MS / 60000UL;
   json += ',';
-  json += 30;
+  json += WAKE_LAP_MS / 1000UL;
   json += ',';
   json += String(wakeProgress(), 3);
   json += ',';
@@ -305,7 +308,7 @@ void applySliderSwipeBrightness(int8_t direction) {
   // 新亮度 = 現在亮度 + 調整量
   const uint8_t nextBrightness = static_cast<uint8_t>(constrain(     // constrain(數值, 最低值, 最高值)
       static_cast<int16_t>(currentBrightness) + signedStep,
-      static_cast<int16_t>(1), static_cast<int16_t>(brightnessLimit)));
+      static_cast<int16_t>(MIN_BRIGHTNESS_PERCENT), static_cast<int16_t>(brightnessLimit)));
 
   if (settings.brightnessPercent != nextBrightness) {
     settings.brightnessPercent = nextBrightness;
@@ -475,7 +478,7 @@ void processSliderPosition(uint8_t nextPosition, uint32_t nowMs) {
         nowMs - sliderTouchStartedMs >= AuraConfig::TOUCH_LONG_PRESS_MS) {
       sliderLongPressHandled = true;
       pendingTapCount = 0;
-      setMode(settings.mode == AuraMode::Off ? lastActiveMode : AuraMode::Off);
+      toggleLightPower();
       Serial.println(F("[SLIDER] long press: toggle power"));
     }
     return;
@@ -645,7 +648,7 @@ void loadSettings() {
     settings.mode = stored.mode <= 3
                         ? static_cast<AuraMode>(stored.mode)
                         : AuraMode::Off;
-    settings.brightnessPercent = constrain(stored.brightnessPercent, 1, 100);
+    settings.brightnessPercent = constrain(stored.brightnessPercent, MIN_BRIGHTNESS_PERCENT, 100);
     settings.eyeKelvin = constrain(stored.eyeKelvin, 2700, 5000);
     settings.moodPalette = constrain(stored.moodPalette, 0, 3);
     settings.moodShade = constrain(stored.moodShade, 0, 100);
@@ -685,7 +688,7 @@ void loadSettings() {
       settings.mode = legacyBlob.mode <= 3
                           ? static_cast<AuraMode>(legacyBlob.mode)
                           : AuraMode::Off;
-      settings.brightnessPercent = constrain(legacyBlob.brightnessPercent, 1, 100);
+      settings.brightnessPercent = constrain(legacyBlob.brightnessPercent, MIN_BRIGHTNESS_PERCENT, 100);
       settings.eyeKelvin = constrain(legacyBlob.eyeKelvin, 2700, 5000);
       settings.moodPalette = constrain(legacyBlob.moodPalette, 0, 3);
       settings.moodShade = constrain(legacyBlob.moodShade, 0, 100);
@@ -705,7 +708,7 @@ void loadSettings() {
                           ? static_cast<AuraMode>(storedMode)
                           : AuraMode::Off;
       settings.brightnessPercent = constrain(
-          preferences.getUChar("bright", 35), 1, 100);
+          preferences.getUChar("bright", 35), MIN_BRIGHTNESS_PERCENT, 100);
       settings.eyeKelvin = constrain(
           preferences.getUShort("eyeK", 3200), 2700, 5000);
       settings.moodPalette = constrain(
@@ -741,7 +744,8 @@ void setMode(AuraMode mode, bool restartWake) {
     wakeAlarmEpoch = 0;
     preferences.putULong("wakeAt", 0);
   }
-  if (mode != AuraMode::Off) lastActiveMode = mode;
+  // 長按再開燈只恢復睡前燈光，不把已停止的喚醒重新當成睡前模式。
+  if (mode == AuraMode::Mood || mode == AuraMode::EyeComfort) lastActiveMode = mode;
   settings.mode = mode;
   modeEnteredMs = millis();
   if (mode == AuraMode::Wake && restartWake) {
@@ -750,6 +754,11 @@ void setMode(AuraMode mode, bool restartWake) {
   bleStatePublishPending = true;
   scheduleSettingsSave();
   Serial.printf("[MODE] %s\n", modeName(mode));
+}
+
+void toggleLightPower() {
+  // 尚未開始的排程不受一般關燈影響；正在喚醒時，setMode(Off)停止這次喚醒。
+  setMode(settings.mode == AuraMode::Off ? lastActiveMode : AuraMode::Off);
 }
 
 // 依「顏色深淺」調整心情光：0 是深色、50 是標準色、100 是淺色。
@@ -763,92 +772,15 @@ AuraRgb moodColor() {
                               (settings.moodShade - 50) / 50.0f);
 }
 
-// 依喚醒進度取得日出顏色，0 是深紅暖光，1 是暖白光。
-AuraRgb wakeSunriseColor(float progress) {
-  struct SunriseStop {
-    float position;
-    AuraRgb color;
-  };
-
-  // 直接為 WS2812B 設計這組日出顏色，比用低色溫公式換算更穩定。
-  // 每一段都保持紅色最多（R >= G >= B），所以會從火紅、橘黃慢慢到暖白，
-  // 中途不會出現奇怪的偏綠色。
-  static constexpr SunriseStop SUNRISE_STOPS[] = {
-      {0.00f, {255, 8, 0}},
-      {0.20f, {255, 36, 0}},
-      {0.45f, {255, 84, 5}},
-      {0.70f, {255, 142, 34}},
-      {0.88f, {255, 188, 92}},
-      {1.00f, {255, 245, 230}},
-  };
-
-  progress = constrain(progress, 0.0f, 1.0f);
-  for (size_t index = 1;
-       index < sizeof(SUNRISE_STOPS) / sizeof(SUNRISE_STOPS[0]); ++index) {
-    if (progress <= SUNRISE_STOPS[index].position) {
-      const SunriseStop& from = SUNRISE_STOPS[index - 1];
-      const SunriseStop& to = SUNRISE_STOPS[index];
-      const float amount = (progress - from.position) /
-                           (to.position - from.position);
-      return AuraLedEngine::blend(from.color, to.color, amount);
-    }
-  }
-  return SUNRISE_STOPS[sizeof(SUNRISE_STOPS) / sizeof(SUNRISE_STOPS[0]) - 1]
-      .color;
-}
-
-// 繪製自然喚醒模式：進度會連續變化，不必等亮點跑完整圈才更新。
+// 光球逐顆前進，留下較暗且不熄滅的尾光；每圈 15 秒，圈與圈不額外停頓。
 void renderWake(uint32_t nowMs) {
   const uint32_t elapsed = nowMs - wakeStartedMs;
-  const uint32_t lapMs = WAKE_LAP_MS;
-  const uint32_t totalMs = WAKE_DURATION_MS;
-  const float lapPosition = (elapsed % lapMs) / static_cast<float>(lapMs);
-  const uint16_t head = static_cast<uint16_t>(lapPosition * AuraConfig::LED_COUNT) %
-                        AuraConfig::LED_COUNT;
-
-  const float progress = constrain(elapsed / static_cast<float>(totalMs),
-                                   0.0f, 1.0f);
-
-  // 喚醒動畫自己控制由暗到亮；亮度滑桿另外當作主亮度，所以操作會立即反映。
-  const uint8_t currentEnvelope = static_cast<uint8_t>(
-      4.0f + progress * 251.0f);
-
-  const AuraRgb currentSunlight = wakeSunriseColor(progress);
-  const AuraRgb currentBase = AuraLedEngine::scale(
-      currentSunlight, currentEnvelope / 255.0f);
-  // 每顆燈只在跑馬燈經過後前進一小步，避免整條同時跳色。
   for (uint16_t i = 0; i < AuraConfig::LED_COUNT; ++i) {
-    const uint32_t offset = static_cast<uint32_t>(i) * lapMs / AuraConfig::LED_COUNT;
-    const uint32_t visitedMs = elapsed < offset ? 0 :
-        ((elapsed - offset) / lapMs) * lapMs + offset;
-    const float pixelProgress = elapsed >= totalMs ? 1.0f :
-        constrain(visitedMs / static_cast<float>(totalMs), 0.0f, 1.0f);
-    leds.setPixel(i, AuraLedEngine::scale(wakeSunriseColor(pixelProgress),
-                                        (4.0f + pixelProgress * 251.0f) / 255.0f));
+    leds.setPixel(i, AuraWakePattern::pixel(elapsed, i));
   }
-
-  if (elapsed < totalMs) {
-    // 只在連續變化的底色上加一條環狀尾光；159 回到 0 時不會整圈倒退。
-    for (uint16_t distance = 0;
-         distance < AuraConfig::WAKE_TAIL_LENGTH; ++distance) {
-      float headGlow = 1.0f - distance /
-                                  static_cast<float>(AuraConfig::WAKE_TAIL_LENGTH);
-      headGlow *= headGlow;
-      const uint16_t index =
-          (head + AuraConfig::LED_COUNT - distance) % AuraConfig::LED_COUNT;
-      const float highlightedBrightness = min(
-          1.0f, (currentEnvelope / 255.0f) * (1.0f + 0.38f * headGlow));
-      leds.setPixel(index,
-                    AuraLedEngine::scale(currentSunlight,
-                                         highlightedBrightness));
-    }
-  }
-
-  const float fade = constrain((nowMs - modeEnteredMs) /
-                                   static_cast<float>(AuraConfig::MODE_FADE_MS),
-                               0.0f, 1.0f);
-  leds.show(static_cast<uint8_t>(
-      percentToByte(settings.brightnessPercent) * fade));
+  // 日出已有自己的漸亮曲線，不再重複 Gamma 壓暗，避免初段被取整成全黑。
+  // 主亮度及 LedEngine 的安全電流限制仍然有效。
+  leds.show(percentToByte(settings.brightnessPercent), false);
 }
 
 // 繪製舒適光：使用暖色溫、限制最高亮度，切換時慢慢淡入。
@@ -954,8 +886,10 @@ bool applyBleControlCommand(String command) {
     const uint32_t target = strtoul(command.substring(2).c_str(), nullptr, 10);
     const time_t now = time(nullptr);
     if (target != 0 && (now < 1700000000 || target <= static_cast<uint32_t>(now))) return false;
+    const bool wasWake = settings.mode == AuraMode::Wake;
     wakeAlarmRunning = false;
-    setMode(AuraMode::Off);
+    // 儲存／取消待執行排程不打斷舒適光或心情光；僅停止已在進行的喚醒。
+    if (wasWake) setMode(AuraMode::Off);
     wakeAlarmEpoch = target;
     preferences.putULong("wakeAt", target);
     bleStatePublishPending = true;
@@ -986,7 +920,7 @@ bool applyBleControlCommand(String command) {
       return false;
     }
     if (fieldMask & 0x01U) {
-      settings.brightnessPercent = constrain(brightness, 1, 100);
+      settings.brightnessPercent = constrain(brightness, MIN_BRIGHTNESS_PERCENT, 100);
     }
     if (fieldMask & 0x02U) {
       settings.eyeKelvin = constrain(eyeKelvin, 2700, 5000);
@@ -1014,7 +948,7 @@ bool applyBleControlCommand(String command) {
     }
     saveAfterChange = true;
   } else if (command.startsWith("B:")) {
-    settings.brightnessPercent = constrain(command.substring(2).toInt(), 1, 100);
+    settings.brightnessPercent = constrain(command.substring(2).toInt(), MIN_BRIGHTNESS_PERCENT, 100);
     saveAfterChange = true;
   } else if (command.startsWith("E:")) {
     settings.eyeKelvin = constrain(command.substring(2).toInt(), 2700, 5000);
@@ -1241,6 +1175,22 @@ void handleSerialCommand(String command) {
   command.trim();
   if (command == "STATE") {
     Serial.println(buildBleStateJson());
+  } else if (command.startsWith("WAKEFRAME:")) {
+    // 只計算畫面，不點燈：用來確認第一圈、回圈及完成時的真實動畫演算法。
+    const uint32_t elapsed = command.substring(10).toInt();
+    uint16_t lit = 0;
+    uint16_t maximum = 0;
+    uint16_t brightest = 0;
+    for (uint16_t i = 0; i < AuraConfig::LED_COUNT; ++i) {
+      const AuraRgb color = AuraWakePattern::pixel(elapsed, i);
+      const uint16_t sum = color.r + color.g + color.b;
+      if (sum) ++lit;
+      if (sum > maximum) { maximum = sum; brightest = i; }
+    }
+    const AuraRgb first = AuraWakePattern::pixel(elapsed, 0);
+    const AuraRgb last = AuraWakePattern::pixel(elapsed, AuraConfig::LED_COUNT - 1);
+    Serial.printf("[WAKEFRAME] ms=%lu lit=%u peak=%u first=%u last=%u max=%u\n",
+                  elapsed, lit, brightest, first.r, last.r, maximum);
   } else if (command == "SENSORS") {
     printInputStatus();
   } else if (command == "SENSORSTREAM") {
@@ -1250,6 +1200,8 @@ void handleSerialCommand(String command) {
     startSelfTest();
   } else if (command == "OFF") {
     setMode(AuraMode::Off);
+  } else if (command == "POWER") {
+    toggleLightPower();  // 實測長按共用邏輯，免手勢辨識干擾排程測試。
   } else if (command.startsWith("BLE|")) {
     const bool accepted = applyBleControlCommand(command.substring(4));
     Serial.printf("[SERIAL] BLE parser test: %s\n", accepted ? "PASS" : "FAIL");

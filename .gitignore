@@ -18,6 +18,12 @@ AuraWake_Smart_Mask/diagnostics/
 AuraWake_Smart_Mask/.codex-site-tools/
 AuraWake_Smart_Mask/.codex-site-publish-excludes
 .agents/
+.codex-site-tools/
+.codex-site-publish-excludes
+github-published.png
+reports/tmp/
+reports/rendered/
+reports/rendered_ascii/
 
 # Credentials and local environment settings
 .env

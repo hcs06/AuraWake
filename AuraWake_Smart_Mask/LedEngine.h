@@ -70,7 +70,8 @@ class AuraLedEngine {
   }
 
   // 把目前記住的顏色真正送到 LED。brightness 的範圍是 0～255。
-  bool show(uint8_t brightness) {
+  // 日出使用自己的線性漸亮曲線，所以傳入 gammaCorrect=false；仍會限制電流。
+  bool show(uint8_t brightness, bool gammaCorrect = true) {
     if (!_ready) return false;
 
     // 先校正顏色，再算這個畫面在安全電流內最多能亮多少。
@@ -78,9 +79,9 @@ class AuraLedEngine {
     uint32_t fullBrightnessChannelSum = 0;
     for (uint16_t i = 0; i < AuraConfig::LED_COUNT; ++i) {
       _correctedPixels[i] = {
-          gamma8(_pixels[i].r),
-          gamma8(_pixels[i].g),
-          gamma8(_pixels[i].b),
+          gammaCorrect ? gamma8(_pixels[i].r) : _pixels[i].r,
+          gammaCorrect ? gamma8(_pixels[i].g) : _pixels[i].g,
+          gammaCorrect ? gamma8(_pixels[i].b) : _pixels[i].b,
       };
       fullBrightnessChannelSum += _correctedPixels[i].r +
                                   _correctedPixels[i].g +
