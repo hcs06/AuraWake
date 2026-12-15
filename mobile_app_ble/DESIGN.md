@@ -18,7 +18,7 @@
 
 ## 程式與素材
 
-- `lib/horizon.dart` 繪製半圓和地平線。`lib/expressive.dart` 使用圓角分組、可展開的選項與帶間隙的滑桿。開關只控制該喚醒方式，展開後可修改細節。相鄰的選取星期以連續色塊表示。
+- `lib/horizon.dart` 繪製半圓和地平線。`lib/expressive.dart` 將鬧鐘編輯器排成兩欄。上排的音樂與眼罩分別以淡紫、杏桃色表示啟用，點格子選曲或預覽日出，開關獨立操作。下排是可拖動的音量條與貪睡時間。關閉音樂時保留這兩格的位置與設定，並停用操作。窄螢幕或大字體可改為單欄。相鄰的選取星期以連續色塊表示。
 - `lib/art.dart` 包含眼罩、日出、星芒、模式圖示與品牌圖形。
 - `lib/components.dart` 包含色帶和操作元件，`lib/main.dart` 負責主題與眼罩頁，`lib/wake_sheet.dart` 負責時間滾輪與只在手機顯示的日出預覽。
 - `lib/clock_ui.dart`、`lib/clock_editor.dart`、`lib/clock_settings.dart` 負責導覽、鬧鐘編輯與音樂庫。`lib/alarm_book.dart` 處理狀態及眼罩同步。

@@ -43,6 +43,12 @@ class SoundPanel(private val a: Activity, private val channel: MethodChannel) {
         RingService.onChanged = { channel.invokeMethod("ringChanged", null) }
         channel.setMethodCallHandler { call, result ->
             try {
+                if (call.method == "previewVolume") {
+                    val gain = (call.arguments as Int).coerceIn(1, 100) / 100f
+                    preview?.setVolume(gain, gain)
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
                 val s = AlarmStore(a)
                 val obj = JSONObject(call.arguments as? String ?: "{}")
                 val id = obj.optString("id")

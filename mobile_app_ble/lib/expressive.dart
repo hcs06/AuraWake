@@ -99,95 +99,264 @@ class _Group extends StatelessWidget {
   );
 }
 
-class _WakeOption extends StatefulWidget {
-  const _WakeOption({
+/// Switches control whether a channel runs. The rest of the tile opens
+/// that channel's settings without changing the switch.
+class _ChannelTile extends StatelessWidget {
+  const _ChannelTile({
+    required this.title,
+    required this.detail,
+    this.tooltip,
     required this.icon,
-    required this.label,
+    required this.color,
     required this.active,
     required this.change,
-    required this.content,
-    this.detail,
-    this.sun = false,
+    required this.open,
   });
+  final String title, detail;
+  final String? tooltip;
   final IconData icon;
-  final String label;
-  final bool active, sun;
+  final Color color;
+  final bool active;
   final ValueChanged<bool> change;
-  final String? detail;
-  final Widget content;
-  @override
-  State<_WakeOption> createState() => _WakeOptionState();
-}
-
-class _WakeOptionState extends State<_WakeOption> {
-  bool expanded = false;
+  final VoidCallback open;
   @override
   Widget build(BuildContext context) {
-    final open = expanded && widget.active;
-    void toggle(bool enabled) {
-      widget.change(enabled);
-      setState(() => expanded = enabled);
-    }
-
+    final foreground = active ? nightInk : ink;
     return Material(
-      color: panel,
+      color: active ? color : panel,
+      animationDuration: motion(context),
+      borderRadius: BorderRadius.circular(26),
       clipBehavior: Clip.antiAlias,
-      borderRadius: BorderRadius.circular(22),
-      child: Column(
-        children: [
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 3,
-            ),
-            leading: Icon(
-              widget.icon,
-              color: widget.active
-                  ? widget.sun
-                        ? peach
-                        : accent
-                  : secondary,
-            ),
-            title: Row(
-              children: [
-                Flexible(child: Text(widget.label, style: type(16))),
-                if (widget.active)
+      child: InkWell(
+        onTap: open,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 10, 15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Icon(
+                        icon,
+                        size: 26,
+                        color: active ? nightInk : color,
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: '啟用$title',
+                    child: Switch(
+                      value: active,
+                      onChanged: change,
+                      activeTrackColor: nightInk,
+                      activeThumbColor: color,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                style: type(17, color: foreground, weight: FontWeight.w600),
+              ),
+              const SizedBox(height: 5),
+              Row(
+                children: [
+                  Expanded(
+                    child: Tooltip(
+                      message: tooltip ?? detail,
+                      child: Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(
+                          14,
+                          weight: FontWeight.w400,
+                          color: active ? nightInk : secondary,
+                        ),
+                      ),
+                    ),
+                  ),
                   Icon(
-                    open
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 20,
-                    color: secondary,
+                    Icons.chevron_right_rounded,
+                    color: active ? nightInk : secondary,
+                    size: 18,
                   ),
-              ],
-            ),
-            subtitle: widget.detail == null || !widget.active || open
-                ? null
-                : Text(
-                    widget.detail!,
-                    style: type(13, color: secondary),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-            onTap: () {
-              if (!widget.active) {
-                toggle(true);
-              } else {
-                setState(() => expanded = !expanded);
-              }
-            },
-            trailing: Switch(value: widget.active, onChanged: toggle),
+                ],
+              ),
+            ],
           ),
-          AnimatedSize(
-            duration: motion(context),
-            curve: easing,
-            alignment: Alignment.topCenter,
-            child: open
-                ? widget.content
-                : const SizedBox(width: double.infinity),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _VolumeTile extends StatelessWidget {
+  const _VolumeTile(this.book, this.alarm, this.change);
+  final AlarmBook book;
+  final Alarm alarm;
+  final ValueChanged<int> change;
+  @override
+  Widget build(BuildContext context) {
+    final level = alarm.volume;
+    return Material(
+      color: panel,
+      borderRadius: BorderRadius.circular(26),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 7, 12, 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '$level%',
+                      style: number(30, weight: FontWeight.w500),
+                    ),
+                  ),
+                ),
+                _play(book, alarm.track, level),
+              ],
+            ),
+            Semantics(
+              label: '音量',
+              child: SizedBox(
+                height: 48,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ExcludeSemantics(
+                      child: CustomPaint(painter: _LevelBars(level)),
+                    ),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 0,
+                        trackShape: const RectangularSliderTrackShape(),
+                        thumbShape: SliderComponentShape.noThumb,
+                        overlayShape: SliderComponentShape.noOverlay,
+                        activeTrackColor: Colors.transparent,
+                        inactiveTrackColor: Colors.transparent,
+                      ),
+                      child: Slider(
+                        min: 1,
+                        max: 100,
+                        value: level.toDouble(),
+                        semanticFormatterCallback: (v) => '${v.round()}%',
+                        onChanged: (v) => change(v.round()),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The bars grow in height toward the loud end. The thin marker tracks
+/// the actual value independently of the number of bars that fit.
+class _LevelBars extends CustomPainter {
+  const _LevelBars(this.level);
+  final int level;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = (size.width / 7).floor().clamp(8, 42);
+    final spacing = size.width / count;
+    final fraction = (level - 1) / 99;
+    final p = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = spacing * .55;
+    for (int i = 0; i < count; i++) {
+      final x = (i + .5) * spacing;
+      final h = 4 + 23 * i / (count - 1);
+      p.color = x <= fraction * size.width ? accent : const Color(0xff5a586d);
+      canvas.drawLine(
+        Offset(x, (size.height - h) / 2),
+        Offset(x, (size.height + h) / 2),
+        p,
+      );
+    }
+    final x = 2 + (size.width - 4) * fraction;
+    canvas.drawLine(
+      Offset(x, 6),
+      Offset(x, size.height - 6),
+      p
+        ..color = ink
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LevelBars oldDelegate) => level != oldDelegate.level;
+}
+
+class _SnoozeTile extends StatelessWidget {
+  const _SnoozeTile(this.minutes, this.choose);
+  final int minutes;
+  final VoidCallback choose;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: panel,
+    clipBehavior: Clip.antiAlias,
+    borderRadius: BorderRadius.circular(26),
+    child: InkWell(
+      onTap: choose,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(15, 16, 12, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.snooze_rounded, size: 21, color: accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('貪睡', style: type(15, color: secondary)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$minutes',
+                            style: number(32, weight: FontWeight.w500),
+                          ),
+                          TextSpan(text: ' 分鐘', style: type(15)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 19,
+                  color: secondary,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

@@ -16,7 +16,12 @@ Future<int?> _minutes(BuildContext context, int selected) => showPanel<int>(
   ),
 );
 
-Future<String?> _choose(BuildContext context, AlarmBook b, String value) async {
+Future<String?> _choose(
+  BuildContext context,
+  AlarmBook b,
+  String value, {
+  int? volume,
+}) async {
   await b.stop();
   if (!context.mounted) return null;
   final result = await showPanel<String>(
@@ -34,7 +39,7 @@ Future<String?> _choose(BuildContext context, AlarmBook b, String value) async {
                       : Icons.music_note_rounded,
                   b.title(id),
                   onTap: () => Navigator.pop(ctx, id),
-                  trailing: _play(b, id, b.volume),
+                  trailing: _play(b, id, volume ?? b.volume),
                 ),
             ],
           ),
@@ -136,6 +141,115 @@ class _EditorState extends State<_Editor> {
     }
   }
 
+  Future<void> _chooseTrack() async {
+    final id = await _choose(context, b, a.track, volume: a.volume);
+    if (id != null && mounted) {
+      setState(() {
+        a.track = id;
+        a.music = true;
+        error = null;
+      });
+    }
+  }
+
+  Widget _alarmTiles(BuildContext context) {
+    final start = a.time.subtract(C3Contract.lead);
+    final prefix = a.hour == 0 && a.minute < 20 ? '前一天 ' : '';
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final scale = MediaQuery.textScalerOf(ctx).scale(16) / 16;
+        final stack = constraints.maxWidth < 274 || scale > 1.5;
+        Widget pair(
+          Widget first,
+          Widget second, {
+          int left = 1,
+          int right = 1,
+        }) {
+          if (stack) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [first, const SizedBox(height: 10), second],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: left, child: first),
+                const SizedBox(width: 10),
+                Expanded(flex: right, child: second),
+              ],
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            pair(
+              _ChannelTile(
+                title: '音樂喚醒',
+                detail: b
+                    .title(a.track)
+                    .replaceFirst(RegExp(r'\.mp3$', caseSensitive: false), ''),
+                tooltip: b.title(a.track),
+                icon: Icons.music_note_rounded,
+                color: accent,
+                active: a.music,
+                open: _chooseTrack,
+                change: (v) {
+                  if (!v) b.stop();
+                  setState(() {
+                    a.music = v;
+                    error = null;
+                  });
+                },
+              ),
+              _ChannelTile(
+                title: '眼罩喚醒',
+                detail: a.mask ? '$prefix${b.format(start)} 漸亮' : '日出預覽',
+                icon: Icons.wb_twilight_rounded,
+                color: peach,
+                active: a.mask,
+                change: (v) => setState(() {
+                  a.mask = v;
+                  error = null;
+                }),
+                open: () {
+                  b.stop();
+                  showPanel<void>(context, SunrisePreview(a.time, b.format));
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            ExcludeSemantics(
+              excluding: !a.music,
+              child: IgnorePointer(
+                ignoring: !a.music,
+                child: AnimatedOpacity(
+                  opacity: a.music ? 1 : .38,
+                  duration: motion(context),
+                  child: pair(
+                    _VolumeTile(b, a, (v) {
+                      setState(() => a.volume = v);
+                      if (b.playing == a.track) b.setPreviewVolume(v);
+                    }),
+                    _SnoozeTile(a.snooze, () async {
+                      final n = await _minutes(context, a.snooze);
+                      if (n != null && mounted) setState(() => a.snooze = n);
+                    }),
+                    left: constraints.maxWidth >= 330 ? 3 : 1,
+                    right: constraints.maxWidth >= 330 ? 2 : 1,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([b, b.c]),
@@ -143,7 +257,7 @@ class _EditorState extends State<_Editor> {
       final missing =
           a.music &&
           (b.status['notifications'] != true || b.status['exact'] != true);
-      final start = a.time.subtract(C3Contract.lead);
+
       return SafeArea(
         top: false,
         child: Column(
@@ -252,130 +366,16 @@ class _EditorState extends State<_Editor> {
                       ],
                     ),
                     space,
-                    _WakeOption(
-                      icon: Icons.music_note_rounded,
-                      label: '音樂喚醒',
-                      detail: b.title(a.track),
-                      active: a.music,
-                      change: (v) {
-                        if (!v) b.stop();
-                        setState(() {
-                          a.music = v;
-                          error = null;
-                        });
-                      },
-                      content: Column(
-                        children: [
-                          ListTile(
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              20,
-                              0,
-                              14,
-                              0,
-                            ),
-                            title: Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    b.title(a.track),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: type(17, color: ink),
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: accent,
-                                ),
-                              ],
-                            ),
-                            trailing: _play(b, a.track, a.volume),
-                            onTap: () async {
-                              final id = await _choose(context, b, a.track);
-                              if (id != null && mounted) {
-                                setState(() => a.track = id);
-                              }
-                            },
-                          ),
-                          _level(a.volume, (v) => setState(() => a.volume = v)),
-
-                          Material(
-                            color: panel,
-                            borderRadius: BorderRadius.circular(28),
-                            clipBehavior: Clip.antiAlias,
-                            child: ListTile(
-                              leading: const Icon(
-                                Icons.snooze_rounded,
-                                color: accent,
-                              ),
-                              title: Text('貪睡時間', style: type(16)),
-                              trailing: Text(
-                                '${a.snooze} 分鐘  ›',
-                                style: type(15, color: accent),
-                              ),
-                              onTap: () async {
-                                final n = await _minutes(context, a.snooze);
-                                if (n != null && mounted) {
-                                  setState(() => a.snooze = n);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    _WakeOption(
-                      icon: Icons.wb_twilight_rounded,
-                      label: '眼罩喚醒',
-                      sun: true,
-                      active: a.mask,
-                      detail: a.mask
-                          ? '${a.hour == 0 && a.minute < 20 ? "前一天 " : ""}${b.format(start)} 開始漸亮'
-                          : '提前 20 分鐘模擬日出',
-                      content: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 14, 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: peach,
-                                ),
-                                onPressed: () => showPanel<void>(
-                                  context,
-                                  SunrisePreview(a.time, b.format),
-                                ),
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                label: const Text('日出預覽'),
-                              ),
-                            ),
-                            Expanded(
-                              child: b.c.linked
-                                  ? Text(
-                                      '眼罩已連線',
-                                      style: type(14, color: _mint),
-                                      textAlign: TextAlign.center,
-                                    )
-                                  : FilledButton.tonal(
-                                      onPressed: () => devicesPanel(
-                                        context,
-                                        b.c,
-                                        scan: true,
-                                      ),
-                                      child: const Text('連接眼罩'),
-                                    ),
-                            ),
-                          ],
+                    _alarmTiles(context),
+                    if (a.mask && !b.c.linked)
+                      Center(
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.bluetooth_rounded, size: 18),
+                          onPressed: () =>
+                              devicesPanel(context, b.c, scan: true),
+                          label: Text(a.music ? '連接眼罩以同步' : '請連接眼罩，才能喚醒'),
                         ),
                       ),
-                      change: (v) => setState(() {
-                        a.mask = v;
-                        error = null;
-                      }),
-                    ),
-                    if (a.mask && !a.music && !b.c.linked) _hint('連接眼罩後才會喚醒。'),
                     if (missing) _hint('手機響鈴需允許通知與精準鬧鐘。'),
                     if (widget.original?.legacy == true)
                       _hint('儲存後將改用上方選取的鈴聲。'),

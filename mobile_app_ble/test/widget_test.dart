@@ -169,9 +169,9 @@ void main() {
       expect(selected, isNot(0));
       await t.tap(find.byType(Switch).last);
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('日出預覽'));
+      await t.ensureVisible(find.text('眼罩喚醒'));
       await t.pumpAndSettle();
-      await t.tap(find.text('日出預覽'));
+      await t.tap(find.text('眼罩喚醒'));
       await t.pumpAndSettle();
       await t.tap(find.text('預覽 15 秒'));
       await t.pump();

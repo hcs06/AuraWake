@@ -31,6 +31,10 @@ void main() {
       return null;
     });
     messenger.setMockMethodCallHandler(AlarmBook.channel, (call) async {
+      if (call.method == 'previewVolume') {
+        data['previewVolume'] = call.arguments;
+        return null;
+      }
       final arg = jsonDecode(call.arguments as String) as Json;
       if (call.method == 'update') {
         arg['at'] = arg['on']
@@ -72,7 +76,6 @@ void main() {
       await tap(t, find.text('新增鬧鐘'));
       await tap(t, find.text('一'));
       await tap(t, find.text('音樂喚醒'));
-      await tap(t, find.text('系統鬧鐘'));
       await tap(t, find.text('Ocean.mp3').last);
       await tap(t, find.text('儲存鬧鐘'));
       expect(find.text('週一'), findsOneWidget);
@@ -123,9 +126,46 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Ocean.mp3'), findsOneWidget);
+    expect(find.text('Ocean'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
+  testWidgets(
+    'compact tiles keep a long song, preview volume and snooze editable',
+    (t) async {
+      const name = 'week1_q1_listening_morning_extended.mp3';
+      data['tracks']['abc']['name'] = name;
+      data['settings']['track'] = 'abc';
+      await open(t, 320);
+      await tap(t, find.text('新增鬧鐘'));
+      final music = t.getCenter(find.text('音樂喚醒'));
+      final mask = t.getCenter(find.text('眼罩喚醒'));
+      final volume = t.getCenter(find.text('70%'));
+      final snooze = t.getCenter(find.text('貪睡'));
+      expect(mask.dy, music.dy);
+      expect(mask.dx, greaterThan(music.dx));
+      expect(snooze.dx, greaterThan(volume.dx));
+      expect(volume.dy, greaterThan(music.dy));
+      expect(find.byTooltip(name), findsOneWidget);
+      expect(
+        t.widget<Text>(find.text(name.replaceFirst('.mp3', ''))).overflow,
+        TextOverflow.ellipsis,
+      );
+      await tap(t, find.byTooltip('試聽'));
+      await t.drag(find.byType(Slider), const Offset(-24, 0));
+      await t.pumpAndSettle();
+      expect(data['previewVolume'], lessThan(70));
+      await tap(t, find.byTooltip('停止試聽'));
+      await tap(t, find.text('貪睡'));
+      await tap(t, find.text('10 分鐘').last);
+      expect(data['alarms'], isEmpty);
+      await tap(t, find.text('儲存鬧鐘'));
+      final row = (data['alarms'] as Json).values.single as Json;
+      expect(row['snooze'], 10);
+      expect(row['volume'], data['previewVolume']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('adding an alarm opens a draft with no scheduling side effect', (
     t,
   ) async {

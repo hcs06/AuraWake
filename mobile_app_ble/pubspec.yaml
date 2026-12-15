@@ -1,7 +1,7 @@
 name: aurawake
 description: "Offline Android controller and simulator for the AuraWake sleep mask."
 publish_to: 'none'
-version: 0.3.2+9
+version: 0.3.3+10
 
 environment:
   sdk: ^3.13.2

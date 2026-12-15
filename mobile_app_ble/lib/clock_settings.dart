@@ -257,7 +257,7 @@ class _SettingsState extends State<_Settings> {
               () => showAboutDialog(
                 context: context,
                 applicationName: 'AuraWake',
-                applicationVersion: '0.3.2',
+                applicationVersion: '0.3.3',
                 applicationIcon: const SunriseMark(width: 36),
               ),
             ),

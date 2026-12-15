@@ -283,6 +283,16 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // A drag changes only the active preview, never the stored alarm.
+  Future<void> setPreviewVolume(int level) async {
+    if (playing == null) return;
+    try {
+      await channel.invokeMethod<void>('previewVolume', level);
+    } on PlatformException {
+      await stop();
+    }
+  }
+
   Future<void> stop() async {
     if (playing != null) {
       playing = null;
