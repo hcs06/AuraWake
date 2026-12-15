@@ -99,12 +99,13 @@ class _Group extends StatelessWidget {
   );
 }
 
-/// Switches control whether a channel runs. The rest of the tile opens
-/// that channel's settings without changing the switch.
+/// The full tile toggles the channel. Its separate action stays available
+/// even when the channel is off.
 class _ChannelTile extends StatelessWidget {
   const _ChannelTile({
     required this.title,
     required this.detail,
+    required this.actionLabel,
     this.tooltip,
     required this.icon,
     required this.color,
@@ -112,7 +113,7 @@ class _ChannelTile extends StatelessWidget {
     required this.change,
     required this.open,
   });
-  final String title, detail;
+  final String title, detail, actionLabel;
   final String? tooltip;
   final IconData icon;
   final Color color;
@@ -122,75 +123,118 @@ class _ChannelTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = active ? nightInk : ink;
-    return Material(
-      color: active ? color : panel,
-      animationDuration: motion(context),
-      borderRadius: BorderRadius.circular(26),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: open,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 10, 15),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Icon(
-                        icon,
-                        size: 26,
-                        color: active ? nightInk : color,
+    void toggle() {
+      HapticFeedback.selectionClick();
+      change(!active);
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: Semantics(
+            container: true,
+            label: title,
+            toggled: active,
+            onTap: toggle,
+            excludeSemantics: true,
+            child: Material(
+              color: active ? color : panel,
+              animationDuration: motion(context),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+                bottom: Radius.circular(8),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: toggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 27,
+                            color: active ? nightInk : color,
+                          ),
+                          Icon(
+                            active
+                                ? Icons.check_circle_rounded
+                                : Icons.circle_outlined,
+                            size: 22,
+                            color: active ? nightInk : const Color(0xff858293),
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-                  Semantics(
-                    label: '啟用$title',
-                    child: Switch(
-                      value: active,
-                      onChanged: change,
-                      activeTrackColor: nightInk,
-                      activeThumbColor: color,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                title,
-                style: type(17, color: foreground, weight: FontWeight.w600),
-              ),
-              const SizedBox(height: 5),
-              Row(
-                children: [
-                  Expanded(
-                    child: Tooltip(
-                      message: tooltip ?? detail,
-                      child: Text(
-                        detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      const SizedBox(height: 9),
+                      Text(
+                        title,
                         style: type(
-                          14,
-                          weight: FontWeight.w400,
-                          color: active ? nightInk : secondary,
+                          17,
+                          color: foreground,
+                          weight: FontWeight.w600,
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: active ? nightInk : secondary,
-                    size: 18,
-                  ),
-                ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
-      ),
+        const SizedBox(height: 3),
+        Material(
+          color: active
+              ? Color.alphaBlend(color.withValues(alpha: .14), panel)
+              : panel,
+          animationDuration: motion(context),
+          clipBehavior: Clip.antiAlias,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(8),
+            bottom: Radius.circular(24),
+          ),
+          child: Semantics(
+            button: true,
+            label: actionLabel,
+            child: InkWell(
+              onTap: open,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 6, 9, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Tooltip(
+                          message: tooltip ?? detail,
+                          excludeFromSemantics: true,
+                          child: Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: type(14, color: active ? color : secondary),
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: active ? color : secondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

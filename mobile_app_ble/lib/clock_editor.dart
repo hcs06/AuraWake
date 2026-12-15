@@ -146,7 +146,6 @@ class _EditorState extends State<_Editor> {
     if (id != null && mounted) {
       setState(() {
         a.track = id;
-        a.music = true;
         error = null;
       });
     }
@@ -189,6 +188,7 @@ class _EditorState extends State<_Editor> {
             pair(
               _ChannelTile(
                 title: '音樂喚醒',
+                actionLabel: '選擇鈴聲',
                 detail: b
                     .title(a.track)
                     .replaceFirst(RegExp(r'\.mp3$', caseSensitive: false), ''),
@@ -207,6 +207,7 @@ class _EditorState extends State<_Editor> {
               ),
               _ChannelTile(
                 title: '眼罩喚醒',
+                actionLabel: '預覽日出',
                 detail: a.mask ? '$prefix${b.format(start)} 漸亮' : '日出預覽',
                 icon: Icons.wb_twilight_rounded,
                 color: peach,

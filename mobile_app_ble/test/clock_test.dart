@@ -75,7 +75,7 @@ void main() {
       await open(t, 390);
       await tap(t, find.text('新增鬧鐘'));
       await tap(t, find.text('一'));
-      await tap(t, find.text('音樂喚醒'));
+      await tap(t, find.text('系統鬧鐘'));
       await tap(t, find.text('Ocean.mp3').last);
       await tap(t, find.text('儲存鬧鐘'));
       expect(find.text('週一'), findsOneWidget);
@@ -96,10 +96,10 @@ void main() {
     (t) async {
       await open(t, 320);
       await tap(t, find.text('新增鬧鐘'));
-      await tap(t, find.byType(Switch).first);
+      await tap(t, find.text('音樂喚醒'));
       await tap(t, find.text('儲存鬧鐘'));
       expect(find.textContaining('至少開啟'), findsOneWidget);
-      await tap(t, find.byType(Switch).last);
+      await tap(t, find.text('眼罩喚醒'));
       await tap(t, find.text('先儲存，稍後連線'));
       expect(find.text('尚未完成設定'), findsOneWidget);
       expect(find.text('眼罩待同步，點此連接'), findsOneWidget);
@@ -165,6 +165,42 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('toggle tiles and detail actions work independently', (t) async {
+    await open(t, 390);
+    await tap(t, find.text('新增鬧鐘'));
+    expect(find.byType(Switch), findsNothing);
+    await tap(t, find.byIcon(Icons.music_note_rounded));
+    await tap(t, find.text('系統鬧鐘'));
+    await tap(t, find.text('Ocean.mp3').last);
+    await tap(t, find.text('儲存鬧鐘'));
+    expect(find.textContaining('至少開啟'), findsOneWidget);
+    await tap(t, find.text('音樂喚醒'));
+    await tap(t, find.text('日出預覽'));
+    await tap(t, find.byTooltip('關閉').last);
+    await tap(t, find.text('儲存鬧鐘'));
+    final row = (data['alarms'] as Json).values.single as Json;
+    expect(row['music'], true);
+    expect(row['track'], 'abc');
+    expect(row['mask'], false);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('both wheels can step through adjacent values across zero', (
+    t,
+  ) async {
+    await open(t, 320);
+    await tap(t, find.text('新增鬧鐘'));
+    await t.tap(find.text('59'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('08'));
+    await t.pumpAndSettle();
+    await tap(t, find.text('儲存鬧鐘'));
+    final row = (data['alarms'] as Json).values.single as Json;
+    expect(row['hour'], 8);
+    expect(row['minute'], 59);
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('adding an alarm opens a draft with no scheduling side effect', (
     t,

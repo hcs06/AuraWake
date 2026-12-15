@@ -167,11 +167,11 @@ void main() {
           t.widget<CupertinoPicker>(dial.last).scrollController!.selectedItem %
           60;
       expect(selected, isNot(0));
-      await t.tap(find.byType(Switch).last);
-      await t.pumpAndSettle();
-      await t.ensureVisible(find.text('眼罩喚醒'));
-      await t.pumpAndSettle();
       await t.tap(find.text('眼罩喚醒'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.textContaining('漸亮'));
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('漸亮'));
       await t.pumpAndSettle();
       await t.tap(find.text('預覽 15 秒'));
       await t.pump();
