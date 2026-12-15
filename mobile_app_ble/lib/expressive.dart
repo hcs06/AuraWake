@@ -1,96 +1,26 @@
 part of 'clock_ui.dart';
 
 const _mint = Color(0xffa1e2cf);
-const _violet = Color(0xff473d69);
-const _apricot = Color(0xff593c35);
-
-/// Ten rounded lobes echo the sunrise. Keep a fixed centre and radius while
-/// the control changes from the idle sun to a smooth playing disc.
-class _SunClip extends CustomClipper<Path> {
-  const _SunClip(this.amount);
-  final double amount;
-  @override
-  Path getClip(Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2;
-    const step = math.pi / 10;
-    Offset point(int n, double r, double tangent) {
-      final angle = n * step - math.pi / 2;
-      return center +
-          Offset.fromDirection(angle, r * radius) +
-          Offset.fromDirection(angle + math.pi / 2, tangent * radius);
-    }
-
-    double scale(int i) => i.isEven ? 1 : 1 - .125 * amount;
-    double handle(int i) => i.isEven ? .12 : .12 - .055 * amount;
-    final path = Path()..moveTo(center.dx, 0);
-    for (int i = 0; i < 20; i++) {
-      final a = point(i, scale(i), handle(i)),
-          b = point(i + 1, scale(i + 1), -handle(i + 1)),
-          c = point(i + 1, scale(i + 1), 0);
-      path.cubicTo(a.dx, a.dy, b.dx, b.dy, c.dx, c.dy);
-    }
-    return path..close();
-  }
-
-  @override
-  bool shouldReclip(_SunClip oldClipper) => oldClipper.amount != amount;
-}
-
-class _Sun extends StatelessWidget {
-  const _Sun(
-    this.icon, {
-    required this.color,
-    this.size = 48,
-    this.round = false,
-  });
-  final IconData icon;
-  final Color color;
-  final double size;
-  final bool round;
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(end: round ? 0.0 : 1.0),
-    duration: motion(context),
-    curve: easing,
-    builder: (_, t, child) => ClipPath(clipper: _SunClip(t), child: child),
-    child: Container(
-      width: size,
-      height: size,
-      color: color,
-      alignment: Alignment.center,
-      child: Icon(icon, size: size * .49, color: nightInk),
-    ),
-  );
-}
-
-Widget _play(AlarmBook b, String id, int level, {bool hero = false}) {
+Widget _play(AlarmBook b, String id, int level) {
   final playing = b.playing == id;
   return IconButton(
     tooltip: playing ? '停止試聽' : '試聽',
     padding: EdgeInsets.zero,
     onPressed: () => b.preview(id, level),
-    icon: hero
-        ? _Sun(
-            playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-            color: playing ? _mint : peach,
-            size: 66,
-            round: playing,
-          )
-        : AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            height: 42,
-            width: 42,
-            decoration: BoxDecoration(
-              color: playing ? _mint : accent,
-              borderRadius: BorderRadius.circular(playing ? 12 : 28),
-            ),
-            child: Icon(
-              playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-              color: base,
-              size: 26,
-            ),
-          ),
+    icon: AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      height: 42,
+      width: 42,
+      decoration: BoxDecoration(
+        color: playing ? _mint : accent,
+        borderRadius: BorderRadius.circular(playing ? 12 : 28),
+      ),
+      child: Icon(
+        playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+        color: base,
+        size: 26,
+      ),
+    ),
   );
 }
 
@@ -169,74 +99,14 @@ class _Group extends StatelessWidget {
   );
 }
 
-class _ToggleTile extends StatelessWidget {
-  const _ToggleTile(
-    this.icon,
-    this.label,
-    this.color,
-    this.enabled,
-    this.onChange,
-  );
-  final IconData icon;
-  final String label;
-  final Color color;
-  final bool enabled;
-  final ValueChanged<bool> onChange;
-  @override
-  Widget build(BuildContext context) {
-    final fg = enabled ? nightInk : secondary;
-    return MergeSemantics(
-      child: AnimatedContainer(
-        duration: motion(context),
-        curve: easing,
-        decoration: BoxDecoration(
-          color: enabled ? color : panel,
-          borderRadius: BorderRadius.circular(enabled ? 28 : 16),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(enabled ? 28 : 16),
-            onTap: () => onChange(!enabled),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 10, 15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Icon(icon, size: 26, color: fg),
-                      Switch(
-                        value: enabled,
-                        onChanged: onChange,
-                        activeTrackColor: nightInk,
-                        activeThumbColor: color,
-                      ),
-                    ],
-                  ),
-                  Text(
-                    label,
-                    style: type(16, color: fg, weight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WakeOption extends StatelessWidget {
+class _WakeOption extends StatefulWidget {
   const _WakeOption({
     required this.icon,
     required this.label,
     required this.active,
     required this.change,
+    required this.content,
     this.detail,
-    this.content,
     this.sun = false,
   });
   final IconData icon;
@@ -244,95 +114,79 @@ class _WakeOption extends StatelessWidget {
   final bool active, sun;
   final ValueChanged<bool> change;
   final String? detail;
-  final Widget? content;
+  final Widget content;
+  @override
+  State<_WakeOption> createState() => _WakeOptionState();
+}
+
+class _WakeOptionState extends State<_WakeOption> {
+  bool expanded = false;
   @override
   Widget build(BuildContext context) {
-    final tint = sun ? peach : accent;
-    final radius = BorderRadius.circular(active ? 32 : 20);
-    return AnimatedContainer(
-      duration: motion(context),
-      curve: easing,
+    final open = expanded && widget.active;
+    void toggle(bool enabled) {
+      widget.change(enabled);
+      setState(() => expanded = enabled);
+    }
+
+    return Material(
+      color: panel,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: !active
-            ? panel
-            : sun
-            ? _apricot
-            : _violet,
-        borderRadius: radius,
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          children: [
-            MergeSemantics(
-              child: InkWell(
-                onTap: () => change(!active),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: Row(
-                    children: [
-                      if (sun)
-                        _Sun(
-                          icon,
-                          color: active ? peach : secondary,
-                          round: !active,
-                          size: 44,
-                        )
-                      else
-                        AnimatedContainer(
-                          duration: motion(context),
-                          height: 44,
-                          width: 44,
-                          decoration: BoxDecoration(
-                            color: active ? tint : secondary,
-                            borderRadius: BorderRadius.circular(
-                              active ? 15 : 24,
-                            ),
-                          ),
-                          child: Icon(icon, color: nightInk, size: 24),
-                        ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              label,
-                              style: type(17, weight: FontWeight.w600),
-                            ),
-                            if (detail != null)
-                              Text(
-                                detail!,
-                                style: type(
-                                  13,
-                                  color: active ? tint : secondary,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Switch(
-                        value: active,
-                        onChanged: change,
-                        activeTrackColor: tint,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+      borderRadius: BorderRadius.circular(22),
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 3,
             ),
-            if (content != null)
-              AnimatedSize(
-                duration: motion(context),
-                curve: easing,
-                alignment: Alignment.topCenter,
-                child: active
-                    ? content!
-                    : const SizedBox(width: double.infinity),
-              ),
-          ],
-        ),
+            leading: Icon(
+              widget.icon,
+              color: widget.active
+                  ? widget.sun
+                        ? peach
+                        : accent
+                  : secondary,
+            ),
+            title: Row(
+              children: [
+                Flexible(child: Text(widget.label, style: type(16))),
+                if (widget.active)
+                  Icon(
+                    open
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 20,
+                    color: secondary,
+                  ),
+              ],
+            ),
+            subtitle: widget.detail == null || !widget.active || open
+                ? null
+                : Text(
+                    widget.detail!,
+                    style: type(13, color: secondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+            onTap: () {
+              if (!widget.active) {
+                toggle(true);
+              } else {
+                setState(() => expanded = !expanded);
+              }
+            },
+            trailing: Switch(value: widget.active, onChanged: toggle),
+          ),
+          AnimatedSize(
+            duration: motion(context),
+            curve: easing,
+            alignment: Alignment.topCenter,
+            child: open
+                ? widget.content
+                : const SizedBox(width: double.infinity),
+          ),
+        ],
       ),
     );
   }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -72,7 +71,7 @@ class _ClockHomeState extends State<ClockHome> {
                   children: [
                     ListenableBuilder(
                       listenable: Listenable.merge([b, widget.c]),
-                      builder: (_, _) => _Alarms(b, () => go(1)),
+                      builder: (_, _) => _Alarms(b),
                     ),
                     widget.mask,
                     ListenableBuilder(
@@ -153,14 +152,14 @@ class _Dock extends StatelessWidget {
     return AnimatedContainer(
       duration: motion(context),
       curve: easing,
-      height: 66,
-      width: compact ? 246 : 344,
+      height: 62,
+      width: compact ? 232 : 308,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(46),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Material(
-            color: const Color(0xe9363646),
+            color: const Color(0xf02a2a37),
             child: Padding(
               padding: const EdgeInsets.all(7),
               child: Stack(
@@ -172,7 +171,7 @@ class _Dock extends StatelessWidget {
                     child: FractionallySizedBox(
                       widthFactor: 1 / 3,
                       child: Container(
-                        height: 52,
+                        height: 48,
                         decoration: const ShapeDecoration(
                           shape: StadiumBorder(),
                           color: accent,
@@ -194,7 +193,7 @@ class _Dock extends StatelessWidget {
                               customBorder: const StadiumBorder(),
                               onTap: () => go(i),
                               child: SizedBox(
-                                height: 52,
+                                height: 48,
                                 child: Center(
                                   child: FittedBox(
                                     fit: BoxFit.scaleDown,
@@ -263,32 +262,19 @@ Widget _page(List<Widget> children) => SafeArea(
     ),
   ),
 );
-Widget _section(String text, [Widget? action]) => Padding(
-  padding: const EdgeInsets.fromLTRB(4, 22, 0, 11),
-  child: Row(
-    children: [
-      Expanded(
-        child: Text(text, style: type(20, weight: FontWeight.w600)),
-      ),
-      ?action,
-    ],
-  ),
-);
 Widget _hint(String text) => Padding(
   padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
   child: Text(text, style: type(14, color: secondary)),
 );
 
 class _Alarms extends StatelessWidget {
-  const _Alarms(this.b, this.openMask);
+  const _Alarms(this.b);
   final AlarmBook b;
-  final VoidCallback openMask;
   @override
   Widget build(BuildContext context) {
     final c = b.c;
     final next = b.nextReady;
     final snoozing = next != null && next.snoozeAt == next.upcoming;
-    final pending = next == null && b.next != null;
     final now = c.now();
     final target = next?.target;
     final remaining = target == null
@@ -304,8 +290,7 @@ class _Alarms extends StatelessWidget {
           )
         ? '明天'
         : '週${weekdays[target.weekday - 1]}';
-    void edit([Alarm? row, int? hour, int? minute]) =>
-        showPanel<void>(context, _Editor(b, row, hour: hour, minute: minute));
+    void edit([Alarm? row]) => showPanel<void>(context, _Editor(b, row));
     final ready = next != null;
     final permission =
         b.alarms.any((a) => a.music && (a.on || a.snoozeAt > 0)) &&
@@ -330,374 +315,178 @@ class _Alarms extends StatelessWidget {
       }
     }
 
-    final caption = snoozing
-        ? '貪睡中 · $day'
-        : ready
-        ? '下一次喚醒 · $day'
-        : pending
-        ? '尚未完成設定'
-        : empty
-        ? '第一個鬧鐘'
-        : '尚未啟用鬧鐘';
+    Widget toggle(Alarm a) => Semantics(
+      label: '啟用 ${b.format(a.time)}',
+      child: Switch(
+        value: a.on,
+        onChanged: (v) async {
+          final ok = await b.change(Alarm.from(a.json)..on = v);
+          if (!ok && context.mounted) edit(a);
+        },
+      ),
+    );
+    final wait = b.syncStatus;
+    final timeLeft = remaining >= 60
+        ? '${remaining ~/ 60} 小時${remaining % 60 == 0 ? "" : " ${remaining % 60} 分鐘"}'
+        : '$remaining 分鐘';
     return _page([
       Row(
         children: [
-          const SunriseMark(width: 31),
+          const SunriseMark(width: 26),
           const SizedBox(width: 9),
           Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text('AuraWake', style: type(27, spacing: -1)),
+              child: Text('AuraWake', style: type(24, spacing: -.9)),
             ),
           ),
-          Text(
-            '${now.month} 月 ${now.day} 日  週${weekdays[now.weekday - 1]}',
-            style: type(14, color: secondary),
-          ),
+          if (!empty)
+            CircleAction(Icons.add_rounded, '新增鬧鐘', () => edit(), active: true),
         ],
       ),
-      const SizedBox(height: 21),
-      Material(
-        clipBehavior: Clip.antiAlias,
-        color: peach,
-        borderRadius: BorderRadius.circular(36),
-        child: Stack(
-          children: [
-            Positioned.fill(child: Horizon(daylight: ready || empty)),
-            Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                onTap: openHero,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(23, 23, 20, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      if (empty) ...[
+        SizedBox(
+          height: (MediaQuery.sizeOf(context).height * .20).clamp(46, 208),
+        ),
+        const Horizon(daylight: true),
+        const SizedBox(height: 32),
+        Center(
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(160, 54),
+              textStyle: type(17),
+            ),
+            onPressed: () => edit(),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('新增鬧鐘'),
+          ),
+        ),
+      ] else if (ready) ...[
+        SizedBox(
+          height: b.alarms.length == 1
+              ? (MediaQuery.sizeOf(context).height * .105).clamp(24.0, 108.0)
+              : 24,
+        ),
+        Semantics(
+          label: '下一次喚醒',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(28),
+              onTap: openHero,
+              child: Column(
+                children: [
+                  Text(
+                    snoozing ? '貪睡中' : '$day · $timeLeft 後',
+                    style: type(16, color: secondary),
+                  ),
+                  const SizedBox(height: 5),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      b.format(target!),
+                      style: number(
+                        94,
+                        weight: FontWeight.w400,
+                      ).copyWith(height: 1.14, letterSpacing: -3.6),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Horizon(daylight: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (snoozing)
+          Center(
+            child: TextButton(
+              onPressed: () => b.change(Alarm.from(next.json)),
+              child: const Text('取消貪睡'),
+            ),
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  onTap: openHero,
+                  title: Text(next.repeat, style: type(17)),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Icon(
-                            snoozing
-                                ? Icons.snooze_rounded
-                                : ready || empty
-                                ? Icons.wb_twilight_rounded
-                                : Icons.nightlight_round,
-                            color: nightInk,
-                            size: 22,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              caption,
-                              style: type(
-                                16,
-                                color: nightInk,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (!empty)
-                            const Icon(
-                              Icons.arrow_outward_rounded,
-                              size: 21,
-                              color: nightInk,
-                            ),
-                        ],
-                      ),
-                      SizedBox(height: ready ? 8 : 18),
-                      if (ready) ...[
-                        FractionallySizedBox(
-                          widthFactor: .70,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                b.format(target!),
-                                style: number(
-                                  78,
-                                  color: nightInk,
-                                ).copyWith(letterSpacing: -3, height: 1.07),
-                              ),
-                            ),
+                      if (next.music)
+                        const Icon(
+                          Icons.music_note_rounded,
+                          size: 20,
+                          color: secondary,
+                        ),
+                      if (next.mask)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 7),
+                          child: Icon(
+                            Icons.wb_twilight_rounded,
+                            size: 20,
+                            color: peach,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        FractionallySizedBox(
-                          widthFactor: .68,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${remaining >= 60 ? "還有 ${remaining ~/ 60} 小時 " : "還有 "}${remaining % 60} 分鐘',
-                              style: type(16, color: nightInk),
-                            ),
-                          ),
-                        ),
-                      ] else ...[
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            pending
-                                ? '喚醒待確認'
-                                : empty
-                                ? '幾點起床？'
-                                : '鬧鐘已關閉',
-                            style: type(
-                              35,
-                              color: nightInk,
-                              weight: FontWeight.w600,
-                              spacing: -1.1,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 17),
-                        if (empty)
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: nightInk,
-                              foregroundColor: ink,
-                              minimumSize: const Size(0, 48),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 19,
-                              ),
-                            ),
-                            onPressed: () => edit(),
-                            icon: const Icon(Icons.add_rounded),
-                            label: Text('新增鬧鐘', style: type(16)),
-                          )
-                        else
-                          Text(
-                            pending ? '點此查看設定' : '點此新增鬧鐘',
-                            style: type(16, color: nightInk),
-                          ),
-                      ],
-                      SizedBox(height: empty ? 166 : 149),
                     ],
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
-      if (permission) ...[
-        space,
-        Surface(
-          child: ActionRow(
-            Icons.warning_amber_rounded,
-            '手機鬧鐘權限不足',
-            detail: '點此開啟權限，返回後自動排程',
-            onTap: () => b.call('authorize', {
-              'id': b.status['notifications'] == true
-                  ? 'exact'
-                  : 'notifications',
-            }),
-          ),
-        ),
-      ],
-      if (b.syncStatus case final String status) ...[
-        const SizedBox(height: 10),
-        Material(
-          color: panel,
-          borderRadius: BorderRadius.circular(24),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            leading: Icon(
-              c.linked
-                  ? Icons.bluetooth_connected_rounded
-                  : Icons.bluetooth_rounded,
-              color: c.linked ? _mint : accent,
-            ),
-            title: Text(status, style: type(15)),
-            trailing: const Icon(Icons.chevron_right_rounded, color: secondary),
-            onTap: () {
-              if (!c.linked) {
-                devicesPanel(context, c, scan: true);
-              } else if (b.desired == c.state.alarm) {
-                openMask();
-              } else {
-                b.sync();
-              }
-            },
-          ),
-        ),
-      ],
-      if (empty) ...[
-        _section('快速設定'),
-        Row(
-          children: [
-            for (final (h, m) in [(6, 30), (7, 0), (8, 0)]) ...[
-              if (h > 6) const SizedBox(width: 8),
-              Expanded(
-                child: Material(
-                  color: panel,
-                  borderRadius: BorderRadius.circular(24),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => edit(null, h, m),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 17, 8, 15),
-                      child: Column(
-                        children: [
-                          Icon(
-                            h == 6
-                                ? Icons.wb_twilight_rounded
-                                : h == 7
-                                ? Icons.wb_sunny_outlined
-                                : Icons.wb_cloudy_outlined,
-                            color: h == 6
-                                ? accent
-                                : h == 7
-                                ? peach
-                                : _mint,
-                            size: 27,
-                          ),
-                          const SizedBox(height: 10),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              b.format(DateTime(2000, 1, 1, h, m)),
-                              style: number(24),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              toggle(next),
             ],
-          ],
-        ),
-        const SizedBox(height: 20),
-        Text(
-          '手機可獨立響鈴，也能搭配眼罩漸亮',
-          textAlign: TextAlign.center,
-          style: type(14, color: secondary),
-        ),
+          ),
       ] else ...[
-        _section(
-          '我的鬧鐘',
-          FilledButton.icon(
-            onPressed: () => edit(),
-            icon: const Icon(Icons.add_rounded, size: 21),
-            label: const Text('新增'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 46),
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-            ),
-          ),
+        const SizedBox(height: 34),
+        const Horizon(daylight: false),
+        const SizedBox(height: 16),
+        Text(
+          b.next == null ? '尚未啟用鬧鐘' : '尚未完成設定',
+          textAlign: TextAlign.center,
+          style: type(16, color: secondary),
         ),
-        for (final a in b.alarms) ...[
-          Material(
-            color: a.on ? const Color(0xff302d42) : const Color(0xff252531),
-            borderRadius: BorderRadius.circular(28),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => edit(a),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 16, 17),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              b.format(a.time),
-                              style: number(
-                                44,
-                                color: a.on ? ink : secondary,
-                              ).copyWith(height: 1.1),
-                            ),
-                          ),
-                        ),
-                        Semantics(
-                          label: '啟用 ${b.format(a.time)}',
-                          child: Switch(
-                            value: a.on,
-                            onChanged: (v) async {
-                              final ok = await b.change(
-                                Alarm.from(a.json)..on = v,
-                              );
-                              if (!ok && context.mounted) edit(a);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      a.repeat,
-                      style: type(15, color: a.on ? ink : secondary),
-                    ),
-                    const SizedBox(height: 13),
-                    Wrap(
-                      spacing: 7,
-                      runSpacing: 6,
-                      children: [
-                        if (a.music)
-                          _tag(
-                            Icons.music_note_rounded,
-                            a.legacy ? '原有鈴聲' : b.title(a.track),
-                            a.on ? accent : secondary,
-                          ),
-                        if (a.mask)
-                          _tag(
-                            Icons.wb_twilight_rounded,
-                            b.maskReady(a)
-                                ? '${b.format(a.target.subtract(C3Contract.lead))} 漸亮'
-                                : a.on && a.at ~/ 1000 != b.desired
-                                ? '等待同步'
-                                : a.music
-                                ? '眼罩喚醒'
-                                : '僅眼罩喚醒',
-                            a.on ? peach : secondary,
-                          ),
-                      ],
-                    ),
-                    if (a.snoozeAt > 0)
-                      TextButton(
-                        onPressed: () => b.change(Alarm.from(a.json)),
-                        child: Text(
-                          '取消貪睡 · ${b.format(DateTime.fromMillisecondsSinceEpoch(a.snoozeAt))}',
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+        const SizedBox(height: 16),
+      ],
+      if (permission)
+        ActionRow(
+          Icons.notifications_none_rounded,
+          '開啟鬧鐘權限',
+          onTap: () => b.call('authorize', {
+            'id': b.status['notifications'] == true ? 'exact' : 'notifications',
+          }),
+        ),
+      if (wait != null && (!c.linked || b.desired != c.state.alarm))
+        TextButton.icon(
+          onPressed: () {
+            if (!c.linked) {
+              devicesPanel(context, c, scan: true);
+            } else {
+              b.sync();
+            }
+          },
+          icon: const Icon(Icons.bluetooth_rounded, size: 18),
+          label: Text(wait),
+        ),
+      if (b.alarms.any((a) => a != next)) ...[
+        const SizedBox(height: 14),
+        for (final a in b.alarms.where((a) => a != next)) ...[
+          const Divider(height: 1, color: Color(0xff353540)),
+          ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(5, 7, 0, 7),
+            title: Text(
+              b.format(a.time),
+              style: number(32, color: a.on ? ink : secondary),
             ),
+            subtitle: Text(a.repeat, style: type(14, color: secondary)),
+            trailing: toggle(a),
+            onTap: () => edit(a),
           ),
-          const SizedBox(height: 10),
         ],
       ],
     ]);
   }
-
-  Widget _tag(IconData icon, String name, Color tint) => Container(
-    decoration: ShapeDecoration(
-      shape: const StadiumBorder(),
-      color: tint.withValues(alpha: .105),
-    ),
-    padding: const EdgeInsets.fromLTRB(9, 6, 12, 6),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: tint),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            name,
-            overflow: TextOverflow.ellipsis,
-            style: type(13, color: tint),
-          ),
-        ),
-      ],
-    ),
-  );
 }

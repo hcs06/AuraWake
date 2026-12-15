@@ -71,12 +71,13 @@ void main() {
       await open(t, 390);
       await tap(t, find.text('新增鬧鐘'));
       await tap(t, find.text('一'));
+      await tap(t, find.text('音樂喚醒'));
       await tap(t, find.text('系統鬧鐘'));
       await tap(t, find.text('Ocean.mp3').last);
       await tap(t, find.text('儲存鬧鐘'));
       expect(find.text('週一'), findsOneWidget);
-      expect(find.text('Ocean.mp3'), findsOneWidget);
-      expect(find.textContaining('下一次喚醒'), findsOneWidget);
+      expect((data['alarms'] as Json).values.single['track'], 'abc');
+      expect(find.text('07:00'), findsOneWidget);
       expect(writes, isEmpty);
       await tap(t, find.byType(Switch).first);
       expect(find.text('尚未啟用鬧鐘'), findsOneWidget);
@@ -108,9 +109,11 @@ void main() {
   ) async {
     await open(t, 390);
     await tap(t, find.text('設定'));
+    await tap(t, find.text('基本設定'));
     await tap(t, find.text('預設鈴聲'));
     await tap(t, find.text('Ocean.mp3').last);
-    await tap(t, find.byType(SwitchListTile));
+    await tap(t, find.byType(SwitchListTile).last);
+    await tap(t, find.byTooltip('關閉'));
     await tap(t, find.bySemanticsLabel('鬧鐘'));
     await tap(t, find.text('新增鬧鐘'));
     expect(
@@ -123,16 +126,18 @@ void main() {
     expect(find.text('Ocean.mp3'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
-  testWidgets('a quick time opens a draft with no scheduling side effect', (
+  testWidgets('adding an alarm opens a draft with no scheduling side effect', (
     t,
   ) async {
     await open(t, 390);
-    await tap(t, find.text('06:30'));
+    expect(find.byType(Switch), findsNothing);
+    await tap(t, find.text('新增鬧鐘'));
+    expect(find.text('貪睡時間'), findsNothing);
     expect(data['alarms'], isEmpty);
     await tap(t, find.text('儲存鬧鐘'));
     final row = (data['alarms'] as Json).values.single as Json;
-    expect(row['hour'], 6);
-    expect(row['minute'], 30);
+    expect(row['hour'], 7);
+    expect(row['minute'], 0);
     expect(row['mask'], false);
     await t.pumpWidget(const SizedBox());
   });

@@ -77,8 +77,7 @@ Future<bool> _confirm(
     false;
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.b, this.original, {this.hour, this.minute});
-  final int? hour, minute;
+  const _Editor(this.b, this.original);
   final AlarmBook b;
   final Alarm? original;
   @override
@@ -88,9 +87,7 @@ class _Editor extends StatefulWidget {
 class _EditorState extends State<_Editor> {
   late final b = widget.b;
   late final a = widget.original == null
-      ? (b.create()
-          ..hour = widget.hour ?? 7
-          ..minute = widget.minute ?? 0)
+      ? b.create()
       : (Alarm.from(widget.original!.json)..on = true);
   bool saving = false;
   String? error;
@@ -147,7 +144,6 @@ class _EditorState extends State<_Editor> {
           a.music &&
           (b.status['notifications'] != true || b.status['exact'] != true);
       final start = a.time.subtract(C3Contract.lead);
-      final day = a.hour >= 5 && a.hour < 18;
       return SafeArea(
         top: false,
         child: Column(
@@ -161,13 +157,6 @@ class _EditorState extends State<_Editor> {
                   children: [
                     Row(
                       children: [
-                        _Sun(
-                          day ? Icons.wb_sunny_rounded : Icons.nightlight_round,
-                          color: day ? peach : accent,
-                          round: !day,
-                          size: 44,
-                        ),
-                        const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             widget.original == null ? '新增鬧鐘' : '編輯鬧鐘',
@@ -194,22 +183,7 @@ class _EditorState extends State<_Editor> {
                         textAlign: TextAlign.center,
                         style: type(16, color: accent),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 10, 4, 9),
-                      child: Row(
-                        children: [
-                          Text('重複', style: type(17, weight: FontWeight.w600)),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              a.repeat,
-                              textAlign: TextAlign.right,
-                              style: type(14, color: secondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         for (int i = 0; i < 7; i++)
@@ -281,6 +255,7 @@ class _EditorState extends State<_Editor> {
                     _WakeOption(
                       icon: Icons.music_note_rounded,
                       label: '音樂喚醒',
+                      detail: b.title(a.track),
                       active: a.music,
                       change: (v) {
                         if (!v) b.stop();
@@ -323,36 +298,34 @@ class _EditorState extends State<_Editor> {
                             },
                           ),
                           _level(a.volume, (v) => setState(() => a.volume = v)),
+
+                          Material(
+                            color: panel,
+                            borderRadius: BorderRadius.circular(28),
+                            clipBehavior: Clip.antiAlias,
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.snooze_rounded,
+                                color: accent,
+                              ),
+                              title: Text('貪睡時間', style: type(16)),
+                              trailing: Text(
+                                '${a.snooze} 分鐘  ›',
+                                style: type(15, color: accent),
+                              ),
+                              onTap: () async {
+                                final n = await _minutes(context, a.snooze);
+                                if (n != null && mounted) {
+                                  setState(() => a.snooze = n);
+                                }
+                              },
+                            ),
+                          ),
                           const SizedBox(height: 6),
                         ],
                       ),
                     ),
                     const SizedBox(height: 6),
-                    if (a.music) ...[
-                      Material(
-                        color: panel,
-                        borderRadius: BorderRadius.circular(28),
-                        clipBehavior: Clip.antiAlias,
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.snooze_rounded,
-                            color: accent,
-                          ),
-                          title: Text('貪睡時間', style: type(16)),
-                          trailing: Text(
-                            '${a.snooze} 分鐘  ›',
-                            style: type(15, color: accent),
-                          ),
-                          onTap: () async {
-                            final n = await _minutes(context, a.snooze);
-                            if (n != null && mounted) {
-                              setState(() => a.snooze = n);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
                     _WakeOption(
                       icon: Icons.wb_twilight_rounded,
                       label: '眼罩喚醒',
@@ -402,15 +375,8 @@ class _EditorState extends State<_Editor> {
                         error = null;
                       }),
                     ),
-                    if (a.mask)
-                      _hint(
-                        '眼罩只儲存下一次喚醒，每次請重新連線同步。${b.c.linked
-                            ? ""
-                            : a.music
-                            ? "目前只有手機會響鈴。"
-                            : "目前未連線，眼罩還不會喚醒。"}',
-                      ),
-                    if (missing) _hint('儲存前需允許通知和精準鬧鐘。完成授權後請返回儲存。'),
+                    if (a.mask && !a.music && !b.c.linked) _hint('連接眼罩後才會喚醒。'),
+                    if (missing) _hint('手機響鈴需允許通知與精準鬧鐘。'),
                     if (widget.original?.legacy == true)
                       _hint('儲存後將改用上方選取的鈴聲。'),
                   ],
