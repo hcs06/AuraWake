@@ -26,89 +26,96 @@ class DeviceSheet extends StatelessWidget {
       final active = c.linked;
       final busy = c.connecting || c.searching;
       final id = c.lastId;
-      return Sheet('連接眼罩', [
-        Center(
-          child: MaskStudio(c.online ? c.state : const MaskState(), width: 190),
-        ),
-        const SizedBox(height: 20),
-        if (active) ...[
-          Surface(
-            child: ActionRow(
-              Icons.bluetooth_connected_rounded,
-              'AuraWake-C3',
-              detail: c.state.worn ? '已配戴' : '未配戴',
-              trailing: const Icon(Icons.check_circle_rounded, color: accent),
+      return MotionSwap(
+        (active, busy, c.connecting),
+        Sheet('連接眼罩', [
+          Center(
+            child: MaskStudio(
+              c.online ? c.state : const MaskState(),
+              width: 190,
             ),
           ),
-          space,
-          MainButton('中斷連線', () => c.disconnect()),
-        ] else ...[
-          if (c.problem != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Text(
-                c.problem!,
-                textAlign: TextAlign.center,
-                style: type(16, color: secondary, weight: FontWeight.w500),
-              ),
-            ),
-          if (c.settingsTarget != null && c.problem != null)
-            TextButton(onPressed: c.settings, child: const Text('開啟系統設定')),
-          if (id != null && !c.devices.contains(id) && !c.connecting) ...[
+          const SizedBox(height: 20),
+          if (active) ...[
             Surface(
               child: ActionRow(
-                Icons.bluetooth_rounded,
+                Icons.bluetooth_connected_rounded,
                 'AuraWake-C3',
-                detail: '上次連線 · ${id.substring(id.length - 5)}',
-                onTap: () => c.connect(id),
+                detail: c.state.worn ? '已配戴' : '未配戴',
+                trailing: const Icon(Icons.check_circle_rounded, color: accent),
               ),
             ),
             space,
-          ],
-          if (!c.connecting)
-            for (final device in c.devices) ...[
+            MainButton('中斷連線', () => c.disconnect()),
+          ] else ...[
+            if (c.problem != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Text(
+                  c.problem!,
+                  textAlign: TextAlign.center,
+                  style: type(16, color: secondary, weight: FontWeight.w500),
+                ),
+              ),
+            if (c.settingsTarget != null && c.problem != null)
+              TextButton(onPressed: c.settings, child: const Text('開啟系統設定')),
+            if (id != null && !c.devices.contains(id) && !c.connecting) ...[
               Surface(
                 child: ActionRow(
                   Icons.bluetooth_rounded,
                   'AuraWake-C3',
-                  detail: device.substring(device.length - 5),
-                  onTap: () => c.connect(device),
+                  detail: '上次連線 · ${id.substring(id.length - 5)}',
+                  onTap: () => c.connect(id),
                 ),
               ),
               space,
             ],
-          MainButton(
-            c.connecting
-                ? '正在連接'
-                : c.searching
-                ? '正在搜尋'
-                : '搜尋附近的眼罩',
-            busy ? null : c.scan,
-            pending: busy,
-            icon: Icons.bluetooth_searching_rounded,
-          ),
-          if (busy)
+            if (!c.connecting)
+              for (final device in c.devices) ...[
+                Surface(
+                  child: ActionRow(
+                    Icons.bluetooth_rounded,
+                    'AuraWake-C3',
+                    detail: device.substring(device.length - 5),
+                    onTap: () => c.connect(device),
+                  ),
+                ),
+                space,
+              ],
+            MainButton(
+              c.connecting
+                  ? '正在連接'
+                  : c.searching
+                  ? '正在搜尋'
+                  : '搜尋附近的眼罩',
+              busy ? null : c.scan,
+              pending: busy,
+              icon: Icons.bluetooth_searching_rounded,
+            ),
+            if (busy)
+              TextButton(
+                onPressed: c.connecting
+                    ? () => c.disconnect(showDemo: true)
+                    : c.stopScan,
+                child: const Text('取消'),
+              ),
+          ],
+          if (!busy && (!c.demo || c.problem != null || c.devices.isEmpty)) ...[
+            const SizedBox(height: 6),
             TextButton(
-              onPressed: c.connecting
-                  ? () => c.disconnect(showDemo: true)
-                  : c.stopScan,
-              child: const Text('取消'),
+              onPressed: () async {
+                if (!c.demo) await c.disconnect(showDemo: true);
+                if (context.mounted) Navigator.pop(context);
+              },
+              child: Text(
+                c.demo ? '繼續展示模式' : '切換至展示模式',
+                style: type(16, color: accent),
+              ),
             ),
-        ],
-        if (!busy && (!c.demo || c.problem != null || c.devices.isEmpty)) ...[
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: () async {
-              if (!c.demo) await c.disconnect(showDemo: true);
-              if (context.mounted) Navigator.pop(context);
-            },
-            child: Text(
-              c.demo ? '繼續展示模式' : '切換至展示模式',
-              style: type(16, color: accent),
-            ),
-          ),
-        ],
-      ]);
+          ],
+        ]),
+        alignment: Alignment.bottomCenter,
+      );
     },
   );
 }

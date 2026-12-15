@@ -3,22 +3,30 @@ part of 'clock_ui.dart';
 const _mint = Color(0xffa1e2cf);
 Widget _play(AlarmBook b, String id, int level) {
   final playing = b.playing == id;
-  return IconButton(
-    tooltip: playing ? '停止試聽' : '試聽',
-    padding: EdgeInsets.zero,
-    onPressed: () => b.preview(id, level),
-    icon: AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      height: 42,
-      width: 42,
-      decoration: BoxDecoration(
-        color: playing ? _mint : accent,
-        borderRadius: BorderRadius.circular(playing ? 12 : 28),
-      ),
-      child: Icon(
-        playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-        color: base,
-        size: 26,
+  return PressFeedback(
+    scale: .89,
+    child: Builder(
+      builder: (context) => IconButton(
+        tooltip: playing ? '停止試聽' : '試聽',
+        padding: EdgeInsets.zero,
+        onPressed: () => b.preview(id, level),
+        icon: AnimatedContainer(
+          duration: motion(context),
+          height: 42,
+          width: 42,
+          decoration: BoxDecoration(
+            color: playing ? _mint : accent,
+            borderRadius: BorderRadius.circular(playing ? 12 : 28),
+          ),
+          child: MotionSwap(
+            playing,
+            Icon(
+              playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+              color: base,
+              size: 26,
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -122,111 +130,127 @@ class _ChannelTile extends StatelessWidget {
   final VoidCallback open;
   @override
   Widget build(BuildContext context) {
-    final foreground = active ? nightInk : ink;
     void toggle() {
       HapticFeedback.selectionClick();
       change(!active);
     }
 
-    final detailColor = active ? nightInk.withValues(alpha: .82) : secondary;
-    return Material(
-      color: active ? color : panel,
-      animationDuration: motion(context),
-      borderRadius: BorderRadius.circular(26),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Flexible(
-            child: Semantics(
-              container: true,
-              label: title,
-              toggled: active,
-              onTap: toggle,
-              excludeSemantics: true,
-              child: InkWell(
-                onTap: toggle,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 15, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Icon(
-                            icon,
-                            size: 29,
-                            color: active ? nightInk : color,
-                          ),
-                          AnimatedScale(
-                            scale: active ? 1 : 0,
-                            duration: motion(context),
-                            curve: easing,
-                            child: const Icon(
-                              Icons.check_rounded,
-                              size: 22,
-                              color: nightInk,
+    return PressFeedback(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: active ? 1 : 0),
+        duration: motion(context),
+        curve: easing,
+        builder: (context, t, _) {
+          final foreground = Color.lerp(ink, nightInk, t)!;
+          final detailColor = Color.lerp(
+            secondary,
+            nightInk.withValues(alpha: .82),
+            t,
+          )!;
+          return Material(
+            color: Color.lerp(panel, color, t),
+            animationDuration: Duration.zero,
+            borderRadius: BorderRadius.circular(22 + 4 * t),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: Semantics(
+                    container: true,
+                    label: title,
+                    toggled: active,
+                    onTap: toggle,
+                    excludeSemantics: true,
+                    child: InkWell(
+                      onTap: toggle,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 15, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Transform.scale(
+                                  scale: .9 + .1 * t,
+                                  child: Icon(
+                                    icon,
+                                    size: 29,
+                                    color: Color.lerp(color, nightInk, t),
+                                  ),
+                                ),
+                                AnimatedScale(
+                                  scale: active ? 1 : 0,
+                                  duration: motion(context),
+                                  curve: easing,
+                                  child: const Icon(
+                                    Icons.check_rounded,
+                                    size: 22,
+                                    color: nightInk,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        title,
-                        style: type(
-                          17,
-                          color: foreground,
-                          weight: FontWeight.w600,
+                            const SizedBox(height: 10),
+                            Text(
+                              title,
+                              style: type(
+                                17,
+                                color: foreground,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
-          Semantics(
-            button: true,
-            label: actionLabel,
-            child: InkWell(
-              onTap: open,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 3, 10, 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Tooltip(
-                          message: tooltip ?? detail,
-                          excludeFromSemantics: true,
-                          child: Text(
-                            detail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: type(
-                              14,
+                Semantics(
+                  button: true,
+                  label: actionLabel,
+                  child: InkWell(
+                    onTap: open,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 3, 10, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Tooltip(
+                                message: tooltip ?? detail,
+                                excludeFromSemantics: true,
+                                child: Text(
+                                  detail,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: type(
+                                    14,
+                                    color: detailColor,
+                                    weight: FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
                               color: detailColor,
-                              weight: FontWeight.w400,
                             ),
-                          ),
+                          ],
                         ),
                       ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: detailColor,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -343,55 +367,57 @@ class _SnoozeTile extends StatelessWidget {
   final int minutes;
   final VoidCallback choose;
   @override
-  Widget build(BuildContext context) => Material(
-    color: panel,
-    clipBehavior: Clip.antiAlias,
-    borderRadius: BorderRadius.circular(26),
-    child: InkWell(
-      onTap: choose,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(15, 16, 12, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.snooze_rounded, size: 21, color: accent),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text('貪睡', style: type(15, color: secondary)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            Row(
-              children: [
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '$minutes',
-                            style: number(32, weight: FontWeight.w500),
-                          ),
-                          TextSpan(text: ' 分鐘', style: type(15)),
-                        ],
+  Widget build(BuildContext context) => PressFeedback(
+    child: Material(
+      color: panel,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(26),
+      child: InkWell(
+        onTap: choose,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(15, 16, 12, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.snooze_rounded, size: 21, color: accent),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('貪睡', style: type(15, color: secondary)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '$minutes',
+                              style: number(32, weight: FontWeight.w500),
+                            ),
+                            TextSpan(text: ' 分鐘', style: type(15)),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 19,
-                  color: secondary,
-                ),
-              ],
-            ),
-          ],
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 19,
+                    color: secondary,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),

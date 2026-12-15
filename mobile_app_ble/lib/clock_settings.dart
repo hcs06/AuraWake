@@ -82,7 +82,12 @@ class _SettingsState extends State<_Settings> {
       ListenableBuilder(
         listenable: b,
         builder: (_, _) => StatefulBuilder(
-          builder: (_, update) => Sheet(title, content(update)),
+          builder: (ctx, update) => AnimatedSize(
+            duration: motion(ctx),
+            curve: easing,
+            alignment: Alignment.topCenter,
+            child: Sheet(title, content(update)),
+          ),
         ),
       ),
     );
@@ -95,19 +100,23 @@ class _SettingsState extends State<_Settings> {
     String name,
     VoidCallback action, {
     String? value,
-  }) => ListTile(
-    minTileHeight: 66,
-    leading: Icon(icon, color: secondary, size: 23),
-    title: Text(name, style: type(17)),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (value != null) Text(value, style: type(14, color: secondary)),
-        const SizedBox(width: 6),
-        const Icon(Icons.chevron_right_rounded, color: secondary, size: 19),
-      ],
+  }) => PressFeedback(
+    scale: .982,
+    child: ListTile(
+      minTileHeight: 66,
+      leading: Icon(icon, color: secondary, size: 23),
+      title: Text(name, style: type(17)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (value != null)
+            MotionSwap(value, Text(value, style: type(14, color: secondary))),
+          const SizedBox(width: 6),
+          const Icon(Icons.chevron_right_rounded, color: secondary, size: 19),
+        ],
+      ),
+      onTap: action,
     ),
-    onTap: action,
   );
   Widget toggle(IconData icon, String label, String key) => SwitchListTile(
     secondary: Icon(icon, color: secondary),
@@ -257,7 +266,7 @@ class _SettingsState extends State<_Settings> {
               () => showAboutDialog(
                 context: context,
                 applicationName: 'AuraWake',
-                applicationVersion: '0.3.5',
+                applicationVersion: '0.3.6',
                 applicationIcon: const SunriseMark(width: 36),
               ),
             ),

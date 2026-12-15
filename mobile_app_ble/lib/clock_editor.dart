@@ -318,43 +318,47 @@ class _EditorState extends State<_Editor> {
                                       HapticFeedback.selectionClick();
                                       setState(() => a.days ^= 1 << i);
                                     },
-                                    child: SizedBox(
-                                      height: 48,
-                                      child: AnimatedContainer(
-                                        margin: EdgeInsets.symmetric(
-                                          horizontal: checked ? 1 : 2,
-                                          vertical: 3,
-                                        ),
-                                        alignment: Alignment.center,
-                                        curve: easing,
-                                        duration: motion(context),
-                                        decoration: BoxDecoration(
-                                          color: checked ? accent : panel,
-                                          borderRadius: BorderRadius.horizontal(
-                                            left: Radius.circular(
-                                              checked
-                                                  ? selected(i - 1)
-                                                        ? 6
-                                                        : 14
-                                                  : 28,
-                                            ),
-                                            right: Radius.circular(
-                                              checked
-                                                  ? selected(i + 1)
-                                                        ? 6
-                                                        : 14
-                                                  : 28,
-                                            ),
+                                    child: PressFeedback(
+                                      scale: .9,
+                                      child: SizedBox(
+                                        height: 48,
+                                        child: AnimatedContainer(
+                                          margin: EdgeInsets.symmetric(
+                                            horizontal: checked ? 1 : 2,
+                                            vertical: 3,
                                           ),
-                                        ),
-                                        child: Text(
-                                          weekdays[i],
-                                          style: type(
-                                            16,
-                                            color: checked ? base : ink,
-                                            weight: checked
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
+                                          alignment: Alignment.center,
+                                          curve: easing,
+                                          duration: motion(context),
+                                          decoration: BoxDecoration(
+                                            color: checked ? accent : panel,
+                                            borderRadius:
+                                                BorderRadius.horizontal(
+                                                  left: Radius.circular(
+                                                    checked
+                                                        ? selected(i - 1)
+                                                              ? 6
+                                                              : 14
+                                                        : 28,
+                                                  ),
+                                                  right: Radius.circular(
+                                                    checked
+                                                        ? selected(i + 1)
+                                                              ? 6
+                                                              : 14
+                                                        : 28,
+                                                  ),
+                                                ),
+                                          ),
+                                          child: Text(
+                                            weekdays[i],
+                                            style: type(
+                                              16,
+                                              color: checked ? base : ink,
+                                              weight: checked
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w500,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -368,27 +372,43 @@ class _EditorState extends State<_Editor> {
                     ),
                     space,
                     _alarmTiles(context),
-                    if (a.mask && !b.c.linked)
-                      Center(
-                        child: TextButton.icon(
-                          icon: const Icon(Icons.bluetooth_rounded, size: 18),
-                          onPressed: () =>
-                              devicesPanel(context, b.c, scan: true),
-                          label: Text(a.music ? '連接眼罩以同步' : '請連接眼罩，才能喚醒'),
-                        ),
-                      ),
-                    if (missing) _hint('手機響鈴需允許通知與精準鬧鐘。'),
+                    MotionSwap(
+                      (a.mask && !b.c.linked, a.music),
+                      a.mask && !b.c.linked
+                          ? Center(
+                              child: TextButton.icon(
+                                icon: const Icon(
+                                  Icons.bluetooth_rounded,
+                                  size: 18,
+                                ),
+                                onPressed: () =>
+                                    devicesPanel(context, b.c, scan: true),
+                                label: Text(a.music ? '連接眼罩以同步' : '請連接眼罩，才能喚醒'),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    MotionSwap(
+                      missing,
+                      missing
+                          ? _hint('手機響鈴需允許通知與精準鬧鐘。')
+                          : const SizedBox.shrink(),
+                    ),
                     if (widget.original?.legacy == true)
                       _hint('儲存後將改用上方選取的鈴聲。'),
                   ],
                 ),
               ),
             ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(error!, style: type(15, color: warm)),
-              ),
+            MotionSwap(
+              error,
+              error != null
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Text(error!, style: type(15, color: warm)),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
               child: Row(

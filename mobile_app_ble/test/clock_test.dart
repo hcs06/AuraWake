@@ -70,6 +70,67 @@ void main() {
   }
 
   testWidgets(
+    'countdown and stable alarm cards include the next alarm exactly once',
+    (t) async {
+      data['alarms'] = {
+        for (final mins in [120, 2, 0])
+          '$mins': {
+            ...Alarm(
+              '$mins',
+              hour: 7 + mins ~/ 60,
+              minute: mins % 60,
+              mask: mins == 0,
+            ).json,
+            'at': now
+                .add(Duration(hours: 9, minutes: mins))
+                .millisecondsSinceEpoch,
+          },
+      };
+      await open(t, 390);
+      expect(find.text('9 小時後響鈴'), findsOneWidget);
+      expect(find.text('07:00'), findsOneWidget);
+      expect(find.text('眼罩待同步，點此連接'), findsOneWidget);
+      expect(find.byType(Switch), findsNWidgets(3));
+      await tap(t, find.byType(Switch).first);
+      expect(find.text('9 小時 2 分鐘後響鈴'), findsOneWidget);
+      expect(find.text('眼罩待同步，點此連接'), findsNothing);
+      expect(
+        t.getCenter(find.text('07:00')).dy,
+        lessThan(t.getCenter(find.text('07:02')).dy),
+      );
+      expect(t.widget<Switch>(find.byType(Switch).first).value, isFalse);
+      await tap(t, find.text('07:02'));
+      expect(find.text('編輯鬧鐘'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('page transitions handle rapid navigation and reduced motion', (
+    t,
+  ) async {
+    await open(t, 390);
+    await t.tap(find.bySemanticsLabel('設定'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 60));
+    expect(find.text('基本設定'), findsOneWidget);
+    expect(find.text('新增鬧鐘'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('眼罩'));
+    await t.pumpAndSettle();
+    expect(find.text('基本設定'), findsNothing);
+    expect(find.text('新增鬧鐘'), findsNothing);
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('鬧鐘'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 16));
+    expect(find.text('新增鬧鐘'), findsOneWidget);
+    expect(find.byTooltip('眼罩設定'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
     'phone alarms save and toggle without BLE, weekdays and MP3 selection persist',
     (t) async {
       await open(t, 390);
@@ -189,14 +250,12 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('flip controls step across zero and save independently', (
-    t,
-  ) async {
+  testWidgets('time wheels step across zero and save independently', (t) async {
     await open(t, 320);
     await tap(t, find.text('新增鬧鐘'));
-    await t.tap(find.byIcon(Icons.keyboard_arrow_down_rounded).last);
+    await t.tap(find.text('59'));
     await t.pumpAndSettle();
-    await t.tap(find.byIcon(Icons.keyboard_arrow_up_rounded).first);
+    await t.tap(find.text('08'));
     await t.pumpAndSettle();
     await tap(t, find.text('儲存鬧鐘'));
     final row = (data['alarms'] as Json).values.single as Json;

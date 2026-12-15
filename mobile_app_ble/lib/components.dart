@@ -3,6 +3,104 @@ import 'package:flutter/material.dart';
 
 import 'art.dart';
 
+/// Fade between two meanings of the same control. Outgoing content cannot
+/// be tapped or read by a screen reader while it leaves.
+class MotionSwap extends StatelessWidget {
+  const MotionSwap(
+    this.state,
+    this.child, {
+    super.key,
+    this.alignment = Alignment.center,
+  });
+  final Object? state;
+  final Widget child;
+  final Alignment alignment;
+  @override
+  Widget build(BuildContext context) {
+    final duration = motion(context);
+    if (duration == Duration.zero) return child;
+    return AnimatedSize(
+      alignment: alignment,
+      curve: easing,
+      duration: duration,
+      child: AnimatedSwitcher(
+        duration: duration,
+        switchInCurve: easing,
+        switchOutCurve: Curves.easeIn,
+        layoutBuilder: (current, previous) => Stack(
+          alignment: alignment,
+          children: [
+            for (final old in previous)
+              ExcludeSemantics(child: IgnorePointer(child: old)),
+            ?current,
+          ],
+        ),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween(begin: .965, end: 1.0).animate(animation),
+            child: child,
+          ),
+        ),
+        child: KeyedSubtree(key: ValueKey(state), child: child),
+      ),
+    );
+  }
+}
+
+/// Listen without competing with the child's tap, drag or long press.
+class PressFeedback extends StatefulWidget {
+  const PressFeedback({super.key, required this.child, this.scale = .96});
+  final Widget child;
+  final double scale;
+  @override
+  State<PressFeedback> createState() => _PressFeedbackState();
+}
+
+class _PressFeedbackState extends State<PressFeedback>
+    with SingleTickerProviderStateMixin {
+  late final press = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 85),
+    reverseDuration: const Duration(milliseconds: 155),
+  );
+  int? pointer;
+
+  void release(PointerEvent event) {
+    if (pointer != event.pointer) return;
+    pointer = null;
+    if (!press.isAnimating || event is PointerCancelEvent) press.reverse();
+  }
+
+  @override
+  void dispose() {
+    press.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (event) {
+        if (reduce || pointer != null) return;
+        pointer = event.pointer;
+        press.forward().then((_) {
+          if (mounted && pointer == null) press.reverse();
+        });
+      },
+      onPointerUp: release,
+      onPointerCancel: release,
+      child: ScaleTransition(
+        scale: press
+            .drive(CurveTween(curve: Curves.easeOut))
+            .drive(Tween(begin: 1.0, end: reduce ? 1.0 : widget.scale)),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 class Surface extends StatelessWidget {
   const Surface({super.key, required this.child, this.radius = 24});
   final Widget child;
@@ -30,21 +128,24 @@ class CircleAction extends StatelessWidget {
   final VoidCallback? tap;
   final bool active, bare;
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: hint,
-    onPressed: tap,
-    style: IconButton.styleFrom(
-      minimumSize: const Size.square(48),
-      backgroundColor: active
-          ? accent
-          : bare
-          ? base
-          : panel,
-      foregroundColor: active ? base : ink,
-      disabledBackgroundColor: panel,
-      disabledForegroundColor: secondary,
+  Widget build(BuildContext context) => PressFeedback(
+    scale: .90,
+    child: IconButton(
+      tooltip: hint,
+      onPressed: tap,
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(48),
+        backgroundColor: active
+            ? accent
+            : bare
+            ? base
+            : panel,
+        foregroundColor: active ? base : ink,
+        disabledBackgroundColor: panel,
+        disabledForegroundColor: secondary,
+      ),
+      icon: Icon(icon, size: 22),
     ),
-    icon: Icon(icon, size: 22),
   );
 }
 
@@ -65,54 +166,57 @@ class ActionRow extends StatelessWidget {
   final Widget? trailing;
   final bool danger;
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18),
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            size: 22,
-            color: danger ? const Color(0xffff9185) : accent,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  text,
-                  style: type(
-                    16,
-                    color: danger ? const Color(0xffff9185) : ink,
-                  ),
-                ),
-                if (detail != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      detail!,
-                      style: type(
-                        14,
-                        color: secondary,
-                        weight: FontWeight.w400,
-                      ),
+  Widget build(BuildContext context) => PressFeedback(
+    scale: onTap == null ? 1 : .98,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 22,
+              color: danger ? const Color(0xffff9185) : accent,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    text,
+                    style: type(
+                      16,
+                      color: danger ? const Color(0xffff9185) : ink,
                     ),
                   ),
-              ],
+                  if (detail != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        detail!,
+                        style: type(
+                          14,
+                          color: secondary,
+                          weight: FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
-          if (trailing != null)
-            trailing!
-          else if (onTap != null)
-            const Icon(
-              CupertinoIcons.chevron_right,
-              color: secondary,
-              size: 18,
-            ),
-        ],
+            const SizedBox(width: 6),
+            if (trailing != null)
+              trailing!
+            else if (onTap != null)
+              const Icon(
+                CupertinoIcons.chevron_right,
+                color: secondary,
+                size: 18,
+              ),
+          ],
+        ),
       ),
     ),
   );
@@ -467,6 +571,12 @@ Future<T?> showPanel<T>(BuildContext context, Widget child) =>
       backgroundColor: sheet,
       elevation: 0,
       showDragHandle: false,
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 310),
+              reverseDuration: Duration(milliseconds: 230),
+            ),
       useSafeArea: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(maxWidth: 540),
@@ -491,32 +601,38 @@ class MainButton extends StatelessWidget {
   final IconData? icon;
   final bool pending;
   @override
-  Widget build(BuildContext context) => FilledButton(
-    style: FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(56),
-      backgroundColor: accent,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      foregroundColor: base,
-      textStyle: type(17),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    ),
-    onPressed: pending ? null : action,
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (pending) ...[
-          const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: 10),
-        ] else if (icon != null) ...[
-          Icon(icon, size: 22),
-          const SizedBox(width: 9),
-        ],
-        Flexible(child: Text(label, textAlign: TextAlign.center)),
-      ],
+  Widget build(BuildContext context) => PressFeedback(
+    scale: .975,
+    child: FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(56),
+        backgroundColor: accent,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        foregroundColor: base,
+        textStyle: type(17),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      ),
+      onPressed: pending ? null : action,
+      child: MotionSwap(
+        (label, pending),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (pending) ...[
+              const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 10),
+            ] else if (icon != null) ...[
+              Icon(icon, size: 22),
+              const SizedBox(width: 9),
+            ],
+            Flexible(child: Text(label, textAlign: TextAlign.center)),
+          ],
+        ),
+      ),
     ),
   );
 }
