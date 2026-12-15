@@ -1,0 +1,175 @@
+import 'dart:convert';
+
+import 'package:aurawake/alarm_book.dart';
+import 'package:aurawake/controller.dart';
+import 'package:aurawake/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const ble = MethodChannel('aurawake/device');
+  final now = DateTime(2026, 12, 15, 22);
+  late Json data;
+  late List<String> writes;
+  setUp(() {
+    writes = [];
+    data = {
+      'alarms': <String, dynamic>{},
+      'settings': <String, dynamic>{},
+      'tracks': {
+        'abc': {'name': 'Ocean.mp3', 'ms': 125000},
+      },
+      'notifications': true,
+      'exact': true,
+    };
+    messenger.setMockMethodCallHandler(ble, (call) async {
+      if (call.method == 'write') writes.add(call.arguments as String);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(AlarmBook.channel, (call) async {
+      final arg = jsonDecode(call.arguments as String) as Json;
+      if (call.method == 'update') {
+        arg['at'] = arg['on']
+            ? now.add(const Duration(hours: 9)).millisecondsSinceEpoch
+            : 0;
+        data['alarms'][arg['id']] = arg;
+      }
+      if (call.method == 'settings') data['settings'].addAll(arg);
+      if (call.method == 'remove') data['alarms'].remove(arg['id']);
+      return jsonEncode(data);
+    });
+  });
+  tearDown(() {
+    messenger.setMockMethodCallHandler(ble, null);
+    messenger.setMockMethodCallHandler(AlarmBook.channel, null);
+  });
+  Future<void> open(WidgetTester t, double width) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = Size(width, 820);
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    await t.pumpWidget(AuraApp(control: Control(clock: () => now)));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester t, Finder f) async {
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets(
+    'phone alarms save and toggle without BLE, weekdays and MP3 selection persist',
+    (t) async {
+      await open(t, 390);
+      await tap(t, find.text('新增鬧鐘'));
+      await tap(t, find.text('一'));
+      await tap(t, find.text('系統鬧鐘'));
+      await tap(t, find.text('Ocean.mp3').last);
+      await tap(t, find.text('儲存鬧鐘'));
+      expect(find.text('週一'), findsOneWidget);
+      expect(find.text('Ocean.mp3'), findsOneWidget);
+      expect(find.textContaining('下一次喚醒'), findsOneWidget);
+      expect(writes, isEmpty);
+      await tap(t, find.byType(Switch).first);
+      expect(find.text('尚未啟用鬧鐘'), findsOneWidget);
+      await tap(t, find.text('07:00'));
+      await tap(t, find.byTooltip('刪除鬧鐘'));
+      await tap(t, find.text('刪除'));
+      expect(data['alarms'], isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'no silent empty alarm, offline mask-only is explicitly pending',
+    (t) async {
+      await open(t, 320);
+      await tap(t, find.text('新增鬧鐘'));
+      await tap(t, find.byType(Switch).first);
+      await tap(t, find.text('儲存鬧鐘'));
+      expect(find.textContaining('至少開啟'), findsOneWidget);
+      await tap(t, find.byType(Switch).last);
+      await tap(t, find.text('先儲存，稍後連線'));
+      expect(find.text('尚未完成設定'), findsOneWidget);
+      expect(find.text('眼罩待同步，點此連接'), findsOneWidget);
+      expect(writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('settings default and 12-hour preference reach a new alarm', (
+    t,
+  ) async {
+    await open(t, 390);
+    await tap(t, find.text('設定'));
+    await tap(t, find.text('預設鈴聲'));
+    await tap(t, find.text('Ocean.mp3').last);
+    await tap(t, find.byType(SwitchListTile));
+    await tap(t, find.bySemanticsLabel('鬧鐘'));
+    await tap(t, find.text('新增鬧鐘'));
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('上午 7:00'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Ocean.mp3'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('a quick time opens a draft with no scheduling side effect', (
+    t,
+  ) async {
+    await open(t, 390);
+    await tap(t, find.text('06:30'));
+    expect(data['alarms'], isEmpty);
+    await tap(t, find.text('儲存鬧鐘'));
+    final row = (data['alarms'] as Json).values.single as Json;
+    expect(row['hour'], 6);
+    expect(row['minute'], 30);
+    expect(row['mask'], false);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('two independent alarms and a managed mask target', (t) async {
+    data['alarms'] = {
+      'one': {
+        ...Alarm('one', hour: 6).json,
+        'at': now.add(const Duration(hours: 8)).millisecondsSinceEpoch,
+      },
+      'two': {
+        ...Alarm('two', mask: true).json,
+        'at': now.add(const Duration(hours: 9)).millisecondsSinceEpoch,
+      },
+    };
+    final c = Control(clock: () => now);
+    final book = AlarmBook(c)..start();
+    await t.pumpAndSettle();
+    expect(book.next!.id, 'one');
+    expect(
+      book.desired,
+      now.add(const Duration(hours: 9)).millisecondsSinceEpoch ~/ 1000,
+    );
+    expect(book.syncStatus, contains('待同步'));
+    await book.change(book.alarms.last, remove: true);
+    await t.pumpAndSettle();
+    expect(book.desired, 0);
+    expect(book.next!.id, 'one');
+    expect(writes, isEmpty);
+    book.dispose();
+    c.dispose();
+  });
+  test('snooze does not replace a repeating alarm', () {
+    final alarm = Alarm('a', days: 31, at: 100000, snoozeAt: 50000);
+    expect(alarm.upcoming, 50000);
+    expect(alarm.repeat, '週一至週五');
+    alarm.snoozeAt = 110000;
+    expect(alarm.upcoming, 100000);
+  });
+}

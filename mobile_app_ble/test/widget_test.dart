@@ -2,6 +2,7 @@ import 'package:aurawake/art.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:aurawake/controller.dart';
 import 'package:aurawake/main.dart';
+import 'package:aurawake/wake_sheet.dart';
 import 'package:aurawake/protocol.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +36,8 @@ void main() {
     await t.pumpWidget(AuraApp(control: c));
 
     await t.pumpAndSettle();
+    await t.tap(find.text('眼罩'));
+    await t.pumpAndSettle();
     return c;
   }
 
@@ -63,68 +66,51 @@ void main() {
     },
   );
 
-  testWidgets('home, controls, editor, preview and settings', (t) async {
-    final c = await open(t, const Size(390, 844));
-    await t.tap(find.text('心情光'));
-    await t.pumpAndSettle();
-    expect(c.state.mode, Light.mood);
-    await t.ensureVisible(find.byTooltip('綠色'));
-    await t.tap(find.byTooltip('綠色'));
-    await t.pumpAndSettle();
-    expect(c.state.palette, 1);
-    await t.ensureVisible(find.text('呼吸'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('呼吸'));
-    await t.pump(const Duration(milliseconds: 420));
-    expect(c.state.breath, true);
-    await t.tap(find.text('恆亮'));
-    await t.pumpAndSettle();
-    await t.drag(find.byType(Slider).first, const Offset(80, 0));
-    await t.pumpAndSettle();
-    expect(c.state.brightness, greaterThan(35));
-    await t.ensureVisible(find.text('舒適光'));
-    await t.tap(find.text('舒適光'));
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('關閉燈光'));
-    await t.pumpAndSettle();
-    expect(c.state.lit, false);
-    expect(c.scheduled, true);
-    await t.tap(find.byTooltip('開啟燈光'));
-    await t.pumpAndSettle();
-    await t.ensureVisible(find.text('日出喚醒'));
-    await t.tap(find.text('日出喚醒'));
-    await t.pumpAndSettle();
-    expect(find.text('明天起床'), findsOneWidget);
-    expect(find.text('06:40'), findsOneWidget);
-    await t.tap(find.text('預覽 15 秒'));
-    await t.pump();
-    await t.pump(const Duration(seconds: 5));
-    expect(find.text('停止預覽'), findsOneWidget);
-    await t.tap(find.text('停止預覽'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('取消這次喚醒'));
-    await t.pumpAndSettle();
-    expect(c.scheduled, false);
-    await t.tap(find.byType(Switch).first);
-    await t.pumpAndSettle();
-    await t.tap(find.text('儲存展示時間'));
-    await t.pumpAndSettle();
-    expect(c.scheduled, true);
-    await t.pump(const Duration(seconds: 3));
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('裝置設定'));
-    await t.pumpAndSettle();
-    await t.tap(find.byType(Switch).last);
-    await t.pumpAndSettle();
-    expect(c.state.worn, false);
-    await t.tap(find.byTooltip('關閉'));
-    await t.pumpAndSettle();
-    expect(find.text('模擬戴上眼罩'), findsOneWidget);
-    await t.tap(find.text('模擬戴上眼罩'));
-    await t.pumpAndSettle();
-    expect(c.state.worn, true);
-    await t.pumpWidget(const SizedBox());
-  });
+  testWidgets(
+    'mask controls and device settings never create a separate wake schedule',
+    (t) async {
+      final c = await open(t, const Size(390, 844));
+      await t.tap(find.text('心情光'));
+      await t.pumpAndSettle();
+      expect(c.state.mode, Light.mood);
+      await t.ensureVisible(find.byTooltip('綠色'));
+      await t.tap(find.byTooltip('綠色'));
+      await t.pumpAndSettle();
+      expect(c.state.palette, 1);
+      await t.ensureVisible(find.text('呼吸'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('呼吸'));
+      await t.pump(const Duration(milliseconds: 420));
+      expect(c.state.breath, true);
+      await t.tap(find.text('恆亮'));
+      await t.pumpAndSettle();
+      await t.drag(find.byType(Slider).first, const Offset(80, 0));
+      await t.pumpAndSettle();
+      expect(c.state.brightness, greaterThan(35));
+      await t.ensureVisible(find.text('舒適光'));
+      await t.tap(find.text('舒適光'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('關閉燈光'));
+      await t.pumpAndSettle();
+      expect(c.state.lit, false);
+      expect(c.scheduled, false);
+      await t.tap(find.byTooltip('開啟燈光'));
+      await t.pumpAndSettle();
+      expect(find.text('日出喚醒'), findsNothing);
+      await t.tap(find.byTooltip('眼罩設定'));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(Switch).last);
+      await t.pumpAndSettle();
+      expect(c.state.worn, false);
+      await t.tap(find.byTooltip('關閉'));
+      await t.pumpAndSettle();
+      expect(find.text('模擬戴上眼罩'), findsOneWidget);
+      await t.tap(find.text('模擬戴上眼罩'));
+      await t.pumpAndSettle();
+      expect(c.state.worn, true);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('denying bluetooth retains demo', (t) async {
     final c = await open(t, const Size(360, 740));
     await t.tap(find.text('連接眼罩'));
@@ -168,15 +154,10 @@ void main() {
     (t) async {
       final c = await open(t, const Size(390, 844));
       final original = c.state.alarm;
-      await t.tap(find.text('日出喚醒'));
+      await t.tap(find.bySemanticsLabel('鬧鐘'));
       await t.pumpAndSettle();
-      await t.tap(find.text('預覽 15 秒'));
-      await t.pump();
-      await t.pump(const Duration(seconds: 16));
-      expect(find.text('重播'), findsOneWidget);
-      expect(c.state.mode, Light.eye);
-      expect(c.state.alarm, original);
-      expect(find.textContaining('15 秒預覽只在手機畫面播放'), findsOneWidget);
+      await t.tap(find.text('新增鬧鐘'));
+      await t.pumpAndSettle();
       final dial = find.byType(CupertinoPicker);
       expect(dial, findsNWidgets(2));
       await t.drag(dial.last, const Offset(0, -80));
@@ -186,10 +167,19 @@ void main() {
           t.widget<CupertinoPicker>(dial.last).scrollController!.selectedItem %
           60;
       expect(selected, isNot(0));
-      await t.tap(find.text('儲存展示時間'));
+      await t.tap(find.byType(Switch).last);
       await t.pumpAndSettle();
-      expect(c.state.target!.minute, selected);
-      expect(c.state.target!.hour, 7);
+      await t.ensureVisible(find.text('日出預覽'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('日出預覽'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('預覽 15 秒'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 16));
+      expect(find.text('重播'), findsOneWidget);
+      expect(c.state.alarm, original);
+      expect(c.state.mode, Light.eye);
+      expect(find.text('07:${two(selected)}'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -204,14 +194,14 @@ void main() {
       await t.tap(find.text('恢復模擬連線').first);
       await t.pumpAndSettle();
       expect(c.online, isTrue);
-      expect(c.scheduled, isTrue);
+      expect(c.scheduled, isFalse);
       await t.tap(find.byTooltip('開啟燈光'));
       await t.pumpAndSettle();
       expect(find.byType(Slider), findsNWidgets(2));
       c.wear(false);
       await t.pumpAndSettle();
       expect(find.byType(Slider), findsNothing);
-      expect(c.scheduled, isTrue);
+      expect(c.scheduled, isFalse);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -219,14 +209,16 @@ void main() {
   testWidgets('a fade across midnight shows the day of each milestone', (
     t,
   ) async {
-    final c = await open(t, const Size(390, 844));
-    expect(await c.schedule(0, 10), isTrue);
-    await t.pumpAndSettle();
-    await t.tap(find.text('日出喚醒'));
-    await t.pumpAndSettle();
-    expect(find.text('今天 23:50'), findsOneWidget);
-    expect(find.text('明天 00:05'), findsOneWidget);
-    expect(find.text('明天 00:10'), findsOneWidget);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SunrisePreview(DateTime(2026, 12, 13, 0, 10), hhmm),
+        ),
+      ),
+    );
+    expect(find.text('前一天 23:50'), findsOneWidget);
+    expect(find.text('00:05'), findsOneWidget);
+    expect(find.text('00:10'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -272,12 +264,7 @@ void main() {
     await t.tap(find.text('心情光'));
     await t.pumpAndSettle();
     inspect();
-    await t.tap(find.text('日出喚醒'));
-    await t.pumpAndSettle();
-    inspect();
-    await t.tap(find.byTooltip('關閉'));
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('裝置設定'));
+    await t.tap(find.byTooltip('眼罩設定'));
     await t.pumpAndSettle();
     inspect();
     await t.pumpWidget(const SizedBox());
@@ -314,10 +301,12 @@ void main() {
       await t.tap(find.text('心情光'));
       await t.pumpAndSettle();
       expect(c.state.mode, Light.mood);
-      await t.ensureVisible(find.text('日出喚醒'));
-      await t.tap(find.text('日出喚醒'));
+      expect(find.text('日出喚醒'), findsNothing);
+      await t.tap(find.bySemanticsLabel('鬧鐘'));
       await t.pumpAndSettle();
-      expect(find.text('儲存展示時間'), findsOneWidget);
+      await t.tap(find.text('新增鬧鐘'));
+      await t.pumpAndSettle();
+      expect(find.text('允許通知'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     });
   }

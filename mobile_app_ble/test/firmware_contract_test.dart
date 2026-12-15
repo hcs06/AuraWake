@@ -31,13 +31,13 @@ void main() {
   });
 
   test('Android GATT UUIDs and response writes match local C3 firmware', () {
-    final configFile = File('../../AuraWake_Smart_Mask/AuraConfig.h');
+    final configFile = File('../AuraWake_Smart_Mask/AuraConfig.h');
     if (!configFile.existsSync()) {
       markTestSkipped('只在Aura_Wake完整專題資料夾核對實際韌體');
       return;
     }
     final config = configFile.readAsStringSync();
-    final firmware = File('../../AuraWake_Smart_Mask/AuraWake_Smart_Mask.ino')
+    final firmware = File('../AuraWake_Smart_Mask/AuraWake_Smart_Mask.ino')
         .readAsStringSync();
     final native = File(
       'android/app/src/main/kotlin/tw/aurawake/aurawake/MaskBluetooth.kt',

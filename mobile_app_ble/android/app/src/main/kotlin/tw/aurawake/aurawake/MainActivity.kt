@@ -11,16 +11,16 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val sound by lazy { SoundPanel(this) }
+    private var sound: SoundPanel? = null
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == 815) {
-            if (resultCode == RESULT_OK) data?.data?.let { sound.importFile(it) }
+            sound?.importFile(if (resultCode == RESULT_OK) data?.data else null)
             return
         }
         super.onActivityResult(requestCode,resultCode,data)
     }
     override fun onPause() {
-        sound.stopPreview()
+        sound?.stopPreview()
         super.onPause()
     }
     private var ble: MaskBluetooth? = null
@@ -33,27 +33,13 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "aurawake/device")
+        sound = SoundPanel(this, MethodChannel(engine.dartExecutor.binaryMessenger, "aurawake/clock")).apply { attach() }
         val link = MaskBluetooth(this, channel)
         ble = link
         val prefs = getSharedPreferences("mask", MODE_PRIVATE)
         channel.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
-                    "soundSettings" -> {
-                        sound.show((call.arguments as String).toLong()*1000)
-                        result.success(null)
-                    }
-                    "soundSchedule" -> {
-                        val at = (call.arguments as Number).toLong()*1000
-                        if (at == 0L || ringPrefs().getBoolean("enabled",false)) {
-                            if (!planRing(at)) {
-                                sound.note("手機鈴聲未排定，請檢查通知與鬧鐘權限")
-                                result.error("alarm","燈光已儲存，但手機鈴聲未排定",null)
-                                return@setMethodCallHandler
-                            }
-                        }
-                        result.success(null)
-                    }
                     "load" -> result.success(prefs.getString("choices", null))
                     "store" -> {
                         prefs.edit().putString("choices", call.arguments as String).apply()
@@ -102,6 +88,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        sound?.detach()
+        sound = null
         ble?.close()
         ble = null
         super.cleanUpFlutterEngine(engine)

@@ -9,11 +9,11 @@ import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 
 import 'art.dart';
+import 'clock_ui.dart';
 import 'components.dart';
 import 'controller.dart';
 import 'devices.dart';
 import 'protocol.dart';
-import 'wake_sheet.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -130,7 +130,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           ),
         ),
       ),
-      home: Dashboard(c),
+      home: ClockHome(c, Dashboard(c)),
     );
   }
 }
@@ -170,7 +170,7 @@ class _DashboardState extends State<Dashboard> {
                 final width = wide
                     ? math.min(300.0, b.maxWidth * .38)
                     : math
-                          .min(b.maxWidth * .805, b.maxHeight * .398)
+                          .min(b.maxWidth * .805, b.maxHeight * .394)
                           .clamp(195.0, 331.0);
                 final scale = MediaQuery.textScalerOf(context).scale(16);
                 final header = Row(
@@ -207,7 +207,7 @@ class _DashboardState extends State<Dashboard> {
                       ),
                     CircleAction(
                       CupertinoIcons.gear_alt,
-                      '裝置設定',
+                      '眼罩設定',
                       () => showPanel<void>(context, SettingsSheet(c)),
                     ),
                   ],
@@ -253,8 +253,19 @@ class _DashboardState extends State<Dashboard> {
                 final controls = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    WakeCard(c),
-                    SizedBox(height: small ? 16 : 18),
+                    if (c.linked && c.state.running) ...[
+                      Surface(
+                        child: ActionRow(
+                          Icons.wb_twilight_rounded,
+                          '正在漸亮',
+                          trailing: TextButton(
+                            onPressed: c.busy ? null : c.cancel,
+                            child: const Text('停止喚醒'),
+                          ),
+                        ),
+                      ),
+                      space,
+                    ],
                     LampControls(c, preview, compact: small || scale > 20),
                   ],
                 );
@@ -265,9 +276,9 @@ class _DashboardState extends State<Dashboard> {
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           inset,
-                          small ? 8 : 13,
+                          small ? 14 : 20,
                           inset,
-                          18,
+                          128,
                         ),
                         child: wide
                             ? Row(
@@ -351,159 +362,6 @@ class DeviceButton extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class WakeCard extends StatelessWidget {
-  const WakeCard(this.c, {super.key});
-  final Control c;
-  @override
-  Widget build(BuildContext context) {
-    final enabled = c.scheduled;
-    final s = c.state;
-    final target = s.target ?? c.selection;
-    final status = !c.online
-        ? '尚未連線'
-        : c.linked && !s.synced
-        ? '需要校時'
-        : s.running
-        ? '喚醒中'
-        : !enabled
-        ? '已關閉'
-        : target.day == c.now().day
-        ? '今天'
-        : '明天';
-    Future<void> edit() => c.online
-        ? showPanel<void>(context, WakeSheet(c))
-        : devicesPanel(context, c);
-    return Material(
-      color: peach,
-      borderRadius: BorderRadius.circular(28),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: Dawn(compact: true, enabled: enabled),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: edit,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 13, 13, 17),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '日出喚醒',
-                                  style: type(
-                                    18,
-                                    color: nightInk,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  status,
-                                  style: type(
-                                    15,
-                                    color: const Color(0xff56404b),
-                                  ),
-                                ),
-                                const SizedBox(width: 3),
-                                const Icon(
-                                  CupertinoIcons.chevron_right,
-                                  color: nightInk,
-                                  size: 14,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Semantics(
-                          label: '啟用日出喚醒',
-                          child: Switch(
-                            activeTrackColor: nightInk,
-                            activeThumbColor: peach,
-                            inactiveTrackColor: const Color(0xff87819f),
-                            inactiveThumbColor: ink,
-                            value: enabled,
-                            onChanged: c.online && !c.busy
-                                ? (on) async {
-                                    if (on) {
-                                      await edit();
-                                    } else {
-                                      await c.cancel();
-                                    }
-                                  }
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 11),
-                    FractionallySizedBox(
-                      widthFactor: .56,
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: WakeDigits(
-                          time: c.online ? target : null,
-                          size: 65,
-                          enabled: enabled,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class WakeDigits extends StatelessWidget {
-  const WakeDigits({
-    super.key,
-    required this.time,
-    required this.size,
-    required this.enabled,
-  });
-  final DateTime? time;
-  final double size;
-  final bool enabled;
-  @override
-  Widget build(BuildContext context) {
-    final color = enabled ? nightInk : const Color(0xff4e4b61);
-    final digits = number(size, color: color).copyWith(letterSpacing: 0);
-    final point = MediaQuery.textScalerOf(context).scale(size);
-    return Semantics(
-      label: time == null ? '尚未連線' : hhmm(time!),
-      excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(time == null ? '– –' : two(time!.hour), style: digits),
-          TimeSeparator(point, color: color),
-          Text(time == null ? '– –' : two(time!.minute), style: digits),
-        ],
       ),
     );
   }
@@ -649,15 +507,7 @@ class LampControls extends StatelessWidget {
             preview: (v) =>
                 preview.value = v == null ? null : s.copy(brightness: v),
           ),
-          SizedBox(height: mood ? 5 : gap * .65),
-          Text(
-            s.mode == Light.eye
-                ? '舒適光範圍 7–45%；上限由 C3 限制'
-                : s.mode == Light.mood
-                ? '心情光範圍 7–80%；上限由 C3 限制'
-                : '喚醒主亮度範圍 7–100%',
-            style: type(12, color: secondary),
-          ),
+          SizedBox(height: mood ? 14 : gap),
           if (s.mode == Light.eye)
             LightSlider(
               title: '色溫',
@@ -746,11 +596,25 @@ class LampControls extends StatelessWidget {
               },
             ),
             if (s.breath) ...[
-              const SizedBox(height:10),
-              Text('呼吸週期  ·  ${s.period} 秒  ·  ${(1/s.period).toStringAsFixed(3)} Hz',style:type(16)),
-              if(s.period==4) const Text('目前眼罩固定 4 秒，更新 C3 韌體後即可調整')
-              else Wrap(spacing:8,children:[for(final n in [6,10,15])
-                ChoiceChip(label:Text('$n 秒'),selected:s.period==n,onSelected:ready ? (_)=>c.setPeriod(n) : null)]),
+              const SizedBox(height: 10),
+              Text(
+                '呼吸週期  ·  ${s.period} 秒  ·  ${(1 / s.period).toStringAsFixed(3)} Hz',
+                style: type(16),
+              ),
+              if (s.period == 4)
+                const Text('目前眼罩固定 4 秒，更新 C3 韌體後即可調整')
+              else
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final n in [6, 10, 15])
+                      ChoiceChip(
+                        label: Text('$n 秒'),
+                        selected: s.period == n,
+                        onSelected: ready ? (_) => c.setPeriod(n) : null,
+                      ),
+                  ],
+                ),
             ],
           ],
         ] else

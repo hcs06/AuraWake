@@ -279,7 +279,20 @@ class _LightSliderState extends State<LightSlider> {
           children: [
             Icon(widget.icon, color: ink, size: 21),
             const SizedBox(width: 10),
-            Expanded(child: Text(widget.title, style: type(17))),
+            Expanded(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(widget.title, style: type(17)),
+                  if (widget.title == '亮度')
+                    Text(
+                      '${widget.low}–${widget.high}%',
+                      style: type(13, color: secondary),
+                    ),
+                ],
+              ),
+            ),
             Text(
               '$value$unit',
               style: number(

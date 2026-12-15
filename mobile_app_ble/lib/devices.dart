@@ -121,7 +121,7 @@ class SettingsSheet extends StatelessWidget {
     listenable: c,
     builder: (context, _) {
       final s = c.state;
-      return Sheet('裝置設定', [
+      return Sheet('眼罩設定', [
         Surface(
           child: Column(
             children: [
@@ -210,6 +210,7 @@ class SettingsSheet extends StatelessWidget {
               ActionRow(
                 CupertinoIcons.play_rectangle,
                 '展示模式',
+                detail: '只模擬眼罩燈光，手機鬧鐘仍會響鈴。',
                 trailing: Switch(
                   value: c.demo,
                   onChanged: c.connecting

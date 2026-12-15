@@ -2,6 +2,12 @@
 
 這版延續深色介面和單手調燈的操作方式。眼罩、日出和模式圖案皆由 Flutter 以向量路徑與實色圖形繪製，可在離線狀態使用。眼罩是概念示意，實際外觀與亮度請依實物確認。
 
+## 鬧鐘首頁
+
+底部懸浮導覽依序為「鬧鐘」、「眼罩」、「設定」。選取的項目使用淡紫色膠囊，向下捲動時收合未選取的標題。響鈴期間顯示貪睡與停止操作。
+
+首頁以上方的日出湖景呈現下一次喚醒，初次開啟提供三個可編輯的時間捷徑。停用所有鬧鐘後改為月色。下方每一列顯示重複日、選用的鈴聲和眼罩狀態。眼罩待同步時另有提示。展示模式僅供試調燈光。所有喚醒時間由鬧鐘頁管理。
+
 ## 如何分辨狀態
 
 - 深色背景襯托眼罩。調整亮度與色溫時，眼罩織物、下緣與指示燈會跟著換色。關燈時收起星芒。呼吸模式用顏色深淺表示節奏，系統偏好減少動畫時保持靜止。
@@ -12,8 +18,10 @@
 
 ## 程式與素材
 
+- `lib/horizon.dart` 繪製首頁的湖景與松林。`lib/expressive.dart` 為本專案的 Material 3 Expressive 風格調整。日芒試聽鍵在播放時過渡為圓形停止鍵，已選的相鄰星期形成連續色塊，按鈕保留文字與選取語意。
 - `lib/art.dart` 包含眼罩、日出、星芒、模式圖示與品牌圖形。
-- `lib/components.dart` 包含色帶和操作元件，`lib/main.dart` 負責首頁，`lib/wake_sheet.dart` 負責喚醒設定與預覽。
+- `lib/components.dart` 包含色帶和操作元件，`lib/main.dart` 負責主題與眼罩頁，`lib/wake_sheet.dart` 負責時間滾輪與只在手機顯示的日出預覽。
+- `lib/clock_ui.dart`、`lib/clock_editor.dart`、`lib/clock_settings.dart` 負責導覽、鬧鐘編輯與音樂庫。`lib/alarm_book.dart` 處理狀態及眼罩同步。
 - 首頁使用墨色 `#17171F`、淡紫 `#BEB2FF`、杏橙 `#FFB783` 和米白 `#FAF9F6`。日出圖示呼應 Android 啟動圖示。
 - 品牌與數字採用隨 App 安裝的 [Outfit](https://github.com/google/fonts/tree/main/ofl/outfit)，授權見 [OFL.txt](assets/OFL.txt)。中文字體由 Android 提供。
 - `test/widget_test.dart` 涵蓋表面和裝飾樣式、色票勾號、不同尺寸與放大文字、滑桿送出時機、跨夜排程、預覽、權限和模擬斷線。
