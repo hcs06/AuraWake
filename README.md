@@ -3,6 +3,7 @@
 ESP32-C3 純 BLE 智慧眼罩專題，包含 Arduino 韌體、網站控制介面、硬體接線說明與測試工具。
 
 - [完整操作與接線說明](AuraWake_Smart_Mask/README.md)
+- [Android App 0.2.0 原始碼與建置方式](mobile_app_ble/)
 - [Arduino 主程式](AuraWake_Smart_Mask/AuraWake_Smart_Mask.ino)
 - [網站原始碼](AuraWake_Smart_Mask/site)
 - [線上控制網站](https://aurawake-smart-mask.huangsimon476.chatgpt.site)
