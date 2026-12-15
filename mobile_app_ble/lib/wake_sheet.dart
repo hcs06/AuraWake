@@ -1,4 +1,6 @@
-import 'package:flutter/cupertino.dart' show CupertinoPicker;
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 import 'art.dart';
@@ -129,146 +131,239 @@ class TimeDial extends StatefulWidget {
 }
 
 class _TimeDialState extends State<TimeDial> {
-  late final hours = FixedExtentScrollController(
-    initialItem: widget.initial.hour,
-  );
-  late final minutes = FixedExtentScrollController(
-    initialItem: widget.initial.minute,
-  );
   late int h = widget.initial.hour, m = widget.initial.minute;
-  @override
-  void dispose() {
-    hours.dispose();
-    minutes.dispose();
-    super.dispose();
-  }
-
-  static const _step = 66.0;
-
-  Widget wheel({required bool hour}) {
-    final count = hour ? 24 : 60;
-    final controller = hour ? hours : minutes;
-    return Expanded(
-      child: Semantics(
-        label: hour ? '小時' : '分鐘',
-        child: CupertinoPicker(
-          scrollController: controller,
-          looping: true,
-          itemExtent: _step,
-          diameterRatio: 5,
-          squeeze: 1,
-          selectionOverlay: null,
-          backgroundColor: Colors.transparent,
-          onSelectedItemChanged: (index) {
-            if (hour) {
-              h = index;
-            } else {
-              m = index;
-            }
-            widget.onChanged(h, m);
-          },
-          children: [
-            for (int i = 0; i < count; i++)
-              AnimatedBuilder(
-                animation: controller,
-                child: FractionalTranslation(
-                  translation: Offset(hour ? .09 : -.09, .06),
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        two(i),
-                        style: number(
-                          68,
-                          color: const Color(0xffe8e1ff),
-                          weight: FontWeight.w500,
-                        ).copyWith(height: .96, letterSpacing: -1.5),
-                      ),
-                    ),
-                  ),
-                ),
-                builder: (context, child) {
-                  // Follow the drag, including the step across midnight.
-                  final position =
-                      controller.hasClients && controller.position.hasPixels
-                      ? controller.offset / _step
-                      : controller.initialItem.toDouble();
-                  final delta = ((position - i + count / 2) % count - count / 2)
-                      .abs();
-                  final distance = MediaQuery.disableAnimationsOf(context)
-                      ? delta.round().clamp(0, 1).toDouble()
-                      : delta.clamp(0.0, 1.0);
-                  return Transform.scale(
-                    alignment: Alignment(hour ? .18 : -.18, 0),
-                    scale: 1 - .47 * distance,
-                    child: child,
-                  );
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 182,
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        const Positioned.fill(
-          top: 51,
-          bottom: 51,
-          child: CustomPaint(painter: _TimeBand()),
-        ),
-        Row(children: [wheel(hour: true), wheel(hour: false)]),
-        const IgnorePointer(child: TimeSeparator(64, color: peach)),
-      ],
+    height: 184,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: _FlipColumn(
+              label: '小時',
+              initial: h,
+              count: 24,
+              onChange: (value) {
+                h = value;
+                widget.onChanged(h, m);
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _FlipColumn(
+              label: '分鐘',
+              initial: m,
+              count: 60,
+              onChange: (value) {
+                m = value;
+                widget.onChanged(h, m);
+              },
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
 
-/// One continuous selection band, narrowed at the separator like the mask.
-class _TimeBand extends CustomPainter {
-  const _TimeBand();
+class _FlipColumn extends StatefulWidget {
+  const _FlipColumn({
+    required this.initial,
+    required this.count,
+    required this.label,
+    required this.onChange,
+  });
+  final int initial, count;
+  final String label;
+  final ValueChanged<int> onChange;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final r = size.height / 2;
-    final w = size.width;
-    final mid = w / 2;
-    final curve = (w * .15).clamp(0.0, 56.0);
-    final path = Path()
-      ..moveTo(r, 0)
-      ..lineTo(mid - curve, 0)
-      ..cubicTo(mid - curve / 2, 0, mid - curve / 3, 12, mid, 12)
-      ..cubicTo(mid + curve / 3, 12, mid + curve / 2, 0, mid + curve, 0)
-      ..lineTo(w - r, 0)
-      ..arcToPoint(Offset(w - r, size.height), radius: Radius.circular(r))
-      ..lineTo(mid + curve, size.height)
-      ..cubicTo(
-        mid + curve / 2,
-        size.height,
-        mid + curve / 3,
-        size.height - 12,
-        mid,
-        size.height - 12,
-      )
-      ..cubicTo(
-        mid - curve / 3,
-        size.height - 12,
-        mid - curve / 2,
-        size.height,
-        mid - curve,
-        size.height,
-      )
-      ..lineTo(r, size.height)
-      ..arcToPoint(Offset(r, 0), radius: Radius.circular(r))
-      ..close();
-    canvas.drawPath(path, Paint()..color = const Color(0xff453a64));
+  State<_FlipColumn> createState() => _FlipColumnState();
+}
+
+class _FlipColumnState extends State<_FlipColumn>
+    with SingleTickerProviderStateMixin {
+  // Keep an unwrapped index so 59 -> 00 moves one notch, even on rapid taps.
+  late int index = widget.initial;
+  late final position = AnimationController.unbounded(
+    vsync: this,
+    value: index.toDouble(),
+  );
+  static const stepHeight = 54.0;
+
+  @override
+  void dispose() {
+    position.dispose();
+    super.dispose();
+  }
+
+  void select(int next) {
+    if (next == index) return;
+    index = next;
+    HapticFeedback.selectionClick();
+    widget.onChange(index % widget.count);
+  }
+
+  void settle(int target) {
+    // Commit on release so an immediate save always uses the intended time.
+    select(target);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      position.value = target.toDouble();
+      return;
+    }
+    final extra = (position.value - target).abs().floor().clamp(0, 8);
+    position.animateTo(
+      target.toDouble(),
+      duration: Duration(milliseconds: 170 + extra * 28),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   @override
-  bool shouldRepaint(_TimeBand oldDelegate) => false;
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: widget.label,
+      value: two(index % widget.count),
+      increasedValue: two((index + 1) % widget.count),
+      decreasedValue: two((index - 1) % widget.count),
+      onIncrease: () => settle(index + 1),
+      onDecrease: () => settle(index - 1),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) => settle(
+          index +
+              (details.localPosition.dy < context.size!.height / 2 ? 1 : -1),
+        ),
+        onVerticalDragStart: (_) => position.stop(),
+        onVerticalDragUpdate: (details) {
+          position.value -= details.delta.dy / stepHeight;
+          select(position.value.round());
+        },
+        onVerticalDragEnd: (details) {
+          final speed = details.primaryVelocity ?? 0;
+          final coast = reduce || speed.abs() < 550
+              ? 0.0
+              : (-speed / 820).clamp(-10.0, 10.0);
+          settle((position.value + coast).round());
+        },
+        onVerticalDragCancel: () => settle(index),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedBuilder(
+                animation: position,
+                builder: (context, _) => _Flaps(
+                  position: reduce
+                      ? position.value.roundToDouble()
+                      : position.value,
+                  count: widget.count,
+                ),
+              ),
+              Center(child: Container(height: 2.6, color: sheet)),
+              for (final x in [-.91, .91])
+                Align(
+                  alignment: Alignment(x, 0),
+                  child: Container(
+                    width: 6,
+                    height: 19,
+                    decoration: BoxDecoration(
+                      color: const Color(0xff777488),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: sheet, width: 1.4),
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: const Alignment(0, -.95),
+                child: Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  color: secondary.withValues(alpha: .44),
+                  size: 20,
+                ),
+              ),
+              Align(
+                alignment: const Alignment(0, .95),
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: secondary.withValues(alpha: .44),
+                  size: 20,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Both sides use one full-size numeral, clipped on the hinge. Only the
+/// visible side of the moving leaf is painted as it crosses 90 degrees.
+class _Flaps extends StatelessWidget {
+  const _Flaps({required this.position, required this.count});
+  final double position;
+  final int count;
+
+  Widget half(int index, {required bool top}) => ClipRect(
+    clipper: _HalfClip(top),
+    child: ColoredBox(
+      color: top ? const Color(0xff343441) : const Color(0xff2c2c39),
+      child: Center(
+        child: FractionallySizedBox(
+          widthFactor: .84,
+          heightFactor: .78,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              two(index % count),
+              style: number(
+                110,
+                color: const Color(0xffdfd8ff),
+                weight: FontWeight.w500,
+              ).copyWith(height: 1, letterSpacing: -4),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final current = position.floor();
+    final t = position - current;
+    final before = t < .5;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        half(current, top: true),
+        half(t == 0 ? current : current + 1, top: false),
+        if (t > 0 && t != .5)
+          Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, -.0016)
+              ..rotateX(math.pi * (before ? t : t - 1)),
+            child: half(before ? current : current + 1, top: !before),
+          ),
+      ],
+    );
+  }
+}
+
+class _HalfClip extends CustomClipper<Rect> {
+  const _HalfClip(this.top);
+  final bool top;
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, top ? 0 : size.height / 2, size.width, size.height / 2);
+  @override
+  bool shouldReclip(_HalfClip oldClipper) => top != oldClipper.top;
 }

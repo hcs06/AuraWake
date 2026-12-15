@@ -128,29 +128,27 @@ class _ChannelTile extends StatelessWidget {
       change(!active);
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Flexible(
-          child: Semantics(
-            container: true,
-            label: title,
-            toggled: active,
-            onTap: toggle,
-            excludeSemantics: true,
-            child: Material(
-              color: active ? color : panel,
-              animationDuration: motion(context),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
-                bottom: Radius.circular(8),
-              ),
-              clipBehavior: Clip.antiAlias,
+    final detailColor = active ? nightInk.withValues(alpha: .82) : secondary;
+    return Material(
+      color: active ? color : panel,
+      animationDuration: motion(context),
+      borderRadius: BorderRadius.circular(26),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: Semantics(
+              container: true,
+              label: title,
+              toggled: active,
+              onTap: toggle,
+              excludeSemantics: true,
               child: InkWell(
                 onTap: toggle,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 15, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -160,19 +158,22 @@ class _ChannelTile extends StatelessWidget {
                         children: [
                           Icon(
                             icon,
-                            size: 27,
+                            size: 29,
                             color: active ? nightInk : color,
                           ),
-                          Icon(
-                            active
-                                ? Icons.check_circle_rounded
-                                : Icons.circle_outlined,
-                            size: 22,
-                            color: active ? nightInk : const Color(0xff858293),
+                          AnimatedScale(
+                            scale: active ? 1 : 0,
+                            duration: motion(context),
+                            curve: easing,
+                            child: const Icon(
+                              Icons.check_rounded,
+                              size: 22,
+                              color: nightInk,
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 9),
+                      const SizedBox(height: 10),
                       Text(
                         title,
                         style: type(
@@ -187,19 +188,7 @@ class _ChannelTile extends StatelessWidget {
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 3),
-        Material(
-          color: active
-              ? Color.alphaBlend(color.withValues(alpha: .14), panel)
-              : panel,
-          animationDuration: motion(context),
-          clipBehavior: Clip.antiAlias,
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(8),
-            bottom: Radius.circular(24),
-          ),
-          child: Semantics(
+          Semantics(
             button: true,
             label: actionLabel,
             child: InkWell(
@@ -207,7 +196,7 @@ class _ChannelTile extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(15, 6, 9, 6),
+                  padding: const EdgeInsets.fromLTRB(16, 3, 10, 12),
                   child: Row(
                     children: [
                       Expanded(
@@ -218,14 +207,18 @@ class _ChannelTile extends StatelessWidget {
                             detail,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: type(14, color: active ? color : secondary),
+                            style: type(
+                              14,
+                              color: detailColor,
+                              weight: FontWeight.w400,
+                            ),
                           ),
                         ),
                       ),
                       Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
-                        color: active ? color : secondary,
+                        color: detailColor,
                       ),
                     ],
                   ),
@@ -233,8 +226,8 @@ class _ChannelTile extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

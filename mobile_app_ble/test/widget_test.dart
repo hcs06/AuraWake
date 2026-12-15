@@ -1,5 +1,4 @@
 import 'package:aurawake/art.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:aurawake/controller.dart';
 import 'package:aurawake/main.dart';
 import 'package:aurawake/wake_sheet.dart';
@@ -158,14 +157,11 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('新增鬧鐘'));
       await t.pumpAndSettle();
-      final dial = find.byType(CupertinoPicker);
-      expect(dial, findsNWidgets(2));
-      await t.drag(dial.last, const Offset(0, -80));
+      final dial = find.bySemanticsLabel('分鐘');
+      await t.drag(dial, const Offset(0, -80));
       await t.pumpAndSettle();
       expect(c.state.alarm, original);
-      final selected =
-          t.widget<CupertinoPicker>(dial.last).scrollController!.selectedItem %
-          60;
+      final selected = t.widget<TimeDial>(find.byType(TimeDial)).initial.minute;
       expect(selected, isNot(0));
       await t.tap(find.text('眼罩喚醒'));
       await t.pumpAndSettle();

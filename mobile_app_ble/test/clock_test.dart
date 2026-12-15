@@ -170,7 +170,10 @@ void main() {
     await open(t, 390);
     await tap(t, find.text('新增鬧鐘'));
     expect(find.byType(Switch), findsNothing);
-    await tap(t, find.byIcon(Icons.music_note_rounded));
+    final musicTile = find
+        .ancestor(of: find.text('音樂喚醒'), matching: find.byType(Material))
+        .first;
+    await tap(t, musicTile);
     await tap(t, find.text('系統鬧鐘'));
     await tap(t, find.text('Ocean.mp3').last);
     await tap(t, find.text('儲存鬧鐘'));
@@ -186,14 +189,14 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('both wheels can step through adjacent values across zero', (
+  testWidgets('flip controls step across zero and save independently', (
     t,
   ) async {
     await open(t, 320);
     await tap(t, find.text('新增鬧鐘'));
-    await t.tap(find.text('59'));
+    await t.tap(find.byIcon(Icons.keyboard_arrow_down_rounded).last);
     await t.pumpAndSettle();
-    await t.tap(find.text('08'));
+    await t.tap(find.byIcon(Icons.keyboard_arrow_up_rounded).first);
     await t.pumpAndSettle();
     await tap(t, find.text('儲存鬧鐘'));
     final row = (data['alarms'] as Json).values.single as Json;

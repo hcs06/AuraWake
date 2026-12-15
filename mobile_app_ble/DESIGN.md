@@ -18,10 +18,10 @@
 
 ## 程式與素材
 
-- `lib/wake_sheet.dart` 讓時與分共用一條中央收窄的選取帶。輪廓呼應眼罩，杏色冒號分隔兩個可各自滑動的欄位。數字依與中央的距離縮放，減少動態效果時僅切換大小。
-- `lib/horizon.dart` 繪製半圓和地平線。`lib/expressive.dart` 將鬧鐘編輯器排成兩欄。上排的音樂與眼罩分別以淡紫、杏桃色表示啟用，卡片本身是開關，勾號與顏色一起表示狀態。下方獨立操作列負責選曲與日出預覽，保留原有的開關狀態。下排是可拖動的音量條與貪睡時間。關閉音樂時保留這兩格的位置與設定，並停用操作。窄螢幕或大字體可改為單欄。相鄰的選取星期以連續色塊表示。
+- `lib/wake_sheet.dart` 使用左右兩組機械翻牌顯示小時與分鐘。點上半部加一、下半部減一，或上下滑動連續調整。翻動時上下兩片沿共用的中軸旋轉，系統減少動態效果時直接切換數字。
+- `lib/horizon.dart` 繪製半圓和地平線。`lib/expressive.dart` 將鬧鐘編輯器排成兩欄。上排的音樂與眼罩分別以淡紫、杏桃色表示啟用，卡片本身是開關，勾號與顏色一起表示狀態。卡片底部帶箭頭的文字負責選曲與日出預覽，保留原有的開關狀態。下排是可拖動的音量條與貪睡時間。關閉音樂時保留這兩格的位置與設定，並停用操作。窄螢幕或大字體可改為單欄。相鄰的選取星期以連續色塊表示。
 - `lib/art.dart` 包含眼罩、日出、星芒、模式圖示與品牌圖形。
-- `lib/components.dart` 包含色帶和操作元件，`lib/main.dart` 負責主題與眼罩頁，`lib/wake_sheet.dart` 負責時間滾輪與只在手機顯示的日出預覽。
+- `lib/components.dart` 包含色帶和操作元件，`lib/main.dart` 負責主題與眼罩頁，`lib/wake_sheet.dart` 負責時間翻牌與只在手機顯示的日出預覽。
 - `lib/clock_ui.dart`、`lib/clock_editor.dart`、`lib/clock_settings.dart` 負責導覽、鬧鐘編輯與音樂庫。`lib/alarm_book.dart` 處理狀態及眼罩同步。
 - 首頁使用墨色 `#17171F`、淡紫 `#BEB2FF`、杏橙 `#FFB783` 和米白 `#FAF9F6`。日出圖示呼應 Android 啟動圖示。
 - 品牌與數字採用隨 App 安裝的 [Outfit](https://github.com/google/fonts/tree/main/ofl/outfit)，授權見 [OFL.txt](assets/OFL.txt)。中文字體由 Android 提供。
