@@ -11,6 +11,7 @@ class Control extends ChangeNotifier {
     : now = clock ?? DateTime.now,
       _channel = channel ?? const MethodChannel('aurawake/device') {
     sim = Simulator(now());
+    sim.state = sim.state.copy(alarm: 0);
     _channel.setMethodCallHandler(_event);
   }
 
@@ -72,8 +73,10 @@ class Control extends ChangeNotifier {
         hour = data['hour'] as int? ?? 7;
         minute = data['minute'] as int? ?? 0;
         sim.state = sim.state.copy(
-          alarm: data['enabled'] == false ? 0 : epoch(selection),
-          period: const [6,10,15].contains(data['period']) ? data['period'] as int : 6,
+          alarm: 0,
+          period: const [6, 10, 15].contains(data['period'])
+              ? data['period'] as int
+              : 6,
         );
         _publish();
         if (!demo && lastId != null && autoLink) {
@@ -95,7 +98,6 @@ class Control extends ChangeNotifier {
           'auto': autoLink,
           'hour': hour,
           'minute': minute,
-          'enabled': sim.state.alarm != 0,
           'period': sim.state.period,
         }),
       );
@@ -400,33 +402,23 @@ class Control extends ChangeNotifier {
   }
 
   Future<bool> sync() => _run('同步時間', _sync);
-  Future<void> soundSettings() => _native('soundSettings', demo ? '0' : state.alarm.toString());
-  Future<void> _sound(int target) async {
-    if (demo) return;
-    try {
-      await _channel.invokeMethod<void>('soundSchedule', target);
-    } on PlatformException catch(e) {
-      message?.call(e.message ?? '手機鬧鐘設定失敗');
-    } on MissingPluginException {
-      message?.call('手機不支援聲音鬧鐘');
-    }
-  }
   Future<void> setPeriod(int seconds) async {
-    if (!const [6,10,15].contains(seconds) || state.period == 4) return;
-    if (await _light('R:$seconds', (s)=>s.period==seconds)) await _store();
+    if (!const [6, 10, 15].contains(seconds) || state.period == 4) return;
+    if (await _light('R:$seconds', (s) => s.period == seconds)) await _store();
   }
-  Future<bool> schedule(int h, int m) => _run('儲存喚醒', () async {
-    final start = now();
-    final target = epoch(nextWake(start, h, m));
+
+  Future<bool> schedule(int h, int m) => scheduleAt(nextWake(now(), h, m));
+
+  Future<bool> scheduleAt(DateTime time) => _run('儲存喚醒', () async {
+    final target = epoch(time);
     final generation = _generation;
     if (!await _sync() || generation != _generation || epoch(now()) >= target) {
       return false;
     }
     final ok = await _send('H:$target', (s) => s.alarm == target);
     if (ok) {
-      hour = h;
-      minute = m;
-      await _sound(target);
+      hour = time.hour;
+      minute = time.minute;
       unawaited(_store());
     }
     return ok;
@@ -434,7 +426,6 @@ class Control extends ChangeNotifier {
   Future<bool> cancel() => _run('取消喚醒', () async {
     final ok = await _send('H:0', (s) => s.alarm == 0 && !s.running);
     if (ok) {
-      await _sound(0);
       unawaited(_store());
     }
     return ok;

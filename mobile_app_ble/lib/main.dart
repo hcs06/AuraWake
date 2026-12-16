@@ -9,11 +9,11 @@ import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 
 import 'art.dart';
+import 'clock_ui.dart';
 import 'components.dart';
 import 'controller.dart';
 import 'devices.dart';
 import 'protocol.dart';
-import 'wake_sheet.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -93,7 +93,9 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         colorScheme: scheme,
         scaffoldBackgroundColor: base,
         shadowColor: Colors.transparent,
-        splashFactory: NoSplash.splashFactory,
+        splashFactory: MediaQuery.disableAnimationsOf(context)
+            ? NoSplash.splashFactory
+            : InkRipple.splashFactory,
         tooltipTheme: TooltipThemeData(
           decoration: BoxDecoration(
             color: ink,
@@ -130,7 +132,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           ),
         ),
       ),
-      home: Dashboard(c),
+      home: ClockHome(c, Dashboard(c)),
     );
   }
 }
@@ -170,7 +172,7 @@ class _DashboardState extends State<Dashboard> {
                 final width = wide
                     ? math.min(300.0, b.maxWidth * .38)
                     : math
-                          .min(b.maxWidth * .805, b.maxHeight * .398)
+                          .min(b.maxWidth * .805, b.maxHeight * .394)
                           .clamp(195.0, 331.0);
                 final scale = MediaQuery.textScalerOf(context).scale(16);
                 final header = Row(
@@ -207,7 +209,7 @@ class _DashboardState extends State<Dashboard> {
                       ),
                     CircleAction(
                       CupertinoIcons.gear_alt,
-                      '裝置設定',
+                      '眼罩設定',
                       () => showPanel<void>(context, SettingsSheet(c)),
                     ),
                   ],
@@ -253,9 +255,24 @@ class _DashboardState extends State<Dashboard> {
                 final controls = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    WakeCard(c),
-                    SizedBox(height: small ? 16 : 18),
-                    LampControls(c, preview, compact: small || scale > 20),
+                    if (c.linked && c.state.running) ...[
+                      Surface(
+                        child: ActionRow(
+                          Icons.wb_twilight_rounded,
+                          '正在漸亮',
+                          trailing: TextButton(
+                            onPressed: c.busy ? null : c.cancel,
+                            child: const Text('停止喚醒'),
+                          ),
+                        ),
+                      ),
+                      space,
+                    ],
+                    MotionSwap(
+                      (c.online, c.state.canLight, c.state.running),
+                      LampControls(c, preview, compact: small || scale > 20),
+                      alignment: Alignment.topCenter,
+                    ),
                   ],
                 );
                 return SingleChildScrollView(
@@ -265,9 +282,9 @@ class _DashboardState extends State<Dashboard> {
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           inset,
-                          small ? 8 : 13,
+                          small ? 14 : 20,
                           inset,
-                          18,
+                          128,
                         ),
                         child: wide
                             ? Row(
@@ -341,7 +358,9 @@ class DeviceButton extends StatelessWidget {
                   size: 20,
                 ),
               const SizedBox(width: 7),
-              Flexible(child: Text(status, style: type(15))),
+              Flexible(
+                child: MotionSwap(status, Text(status, style: type(15))),
+              ),
               const SizedBox(width: 7),
               const Icon(
                 CupertinoIcons.chevron_right,
@@ -351,159 +370,6 @@ class DeviceButton extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class WakeCard extends StatelessWidget {
-  const WakeCard(this.c, {super.key});
-  final Control c;
-  @override
-  Widget build(BuildContext context) {
-    final enabled = c.scheduled;
-    final s = c.state;
-    final target = s.target ?? c.selection;
-    final status = !c.online
-        ? '尚未連線'
-        : c.linked && !s.synced
-        ? '需要校時'
-        : s.running
-        ? '喚醒中'
-        : !enabled
-        ? '已關閉'
-        : target.day == c.now().day
-        ? '今天'
-        : '明天';
-    Future<void> edit() => c.online
-        ? showPanel<void>(context, WakeSheet(c))
-        : devicesPanel(context, c);
-    return Material(
-      color: peach,
-      borderRadius: BorderRadius.circular(28),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: Dawn(compact: true, enabled: enabled),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: edit,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 13, 13, 17),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '日出喚醒',
-                                  style: type(
-                                    18,
-                                    color: nightInk,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  status,
-                                  style: type(
-                                    15,
-                                    color: const Color(0xff56404b),
-                                  ),
-                                ),
-                                const SizedBox(width: 3),
-                                const Icon(
-                                  CupertinoIcons.chevron_right,
-                                  color: nightInk,
-                                  size: 14,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Semantics(
-                          label: '啟用日出喚醒',
-                          child: Switch(
-                            activeTrackColor: nightInk,
-                            activeThumbColor: peach,
-                            inactiveTrackColor: const Color(0xff87819f),
-                            inactiveThumbColor: ink,
-                            value: enabled,
-                            onChanged: c.online && !c.busy
-                                ? (on) async {
-                                    if (on) {
-                                      await edit();
-                                    } else {
-                                      await c.cancel();
-                                    }
-                                  }
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 11),
-                    FractionallySizedBox(
-                      widthFactor: .56,
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: WakeDigits(
-                          time: c.online ? target : null,
-                          size: 65,
-                          enabled: enabled,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class WakeDigits extends StatelessWidget {
-  const WakeDigits({
-    super.key,
-    required this.time,
-    required this.size,
-    required this.enabled,
-  });
-  final DateTime? time;
-  final double size;
-  final bool enabled;
-  @override
-  Widget build(BuildContext context) {
-    final color = enabled ? nightInk : const Color(0xff4e4b61);
-    final digits = number(size, color: color).copyWith(letterSpacing: 0);
-    final point = MediaQuery.textScalerOf(context).scale(size);
-    return Semantics(
-      label: time == null ? '尚未連線' : hhmm(time!),
-      excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(time == null ? '– –' : two(time!.hour), style: digits),
-          TimeSeparator(point, color: color),
-          Text(time == null ? '– –' : two(time!.minute), style: digits),
-        ],
       ),
     );
   }
@@ -523,19 +389,27 @@ class LampControls extends StatelessWidget {
     final gap = compact ? 12.0 : 20.0;
     final mood = s.mode == Light.mood;
     final hue = s.mode == Light.mood ? shades[s.palette] : accent;
-    final power = IconButton(
-      tooltip: on ? '關閉燈光' : '開啟燈光',
-      onPressed: c.busy || !c.online || (!s.canLight && !on)
-          ? null
-          : () => c.mode(on ? Light.off : c.lastLight),
-      style: IconButton.styleFrom(
-        minimumSize: Size.square(compact ? 52 : 58),
-        foregroundColor: on ? base : ink,
-        backgroundColor: on ? warm : panel,
-        disabledBackgroundColor: panel,
-        disabledForegroundColor: secondary,
+    final power = PressFeedback(
+      scale: .89,
+      child: IconButton(
+        tooltip: on ? '關閉燈光' : '開啟燈光',
+        onPressed: c.busy || !c.online || (!s.canLight && !on)
+            ? null
+            : () => c.mode(on ? Light.off : c.lastLight),
+        style: IconButton.styleFrom(
+          minimumSize: Size.square(compact ? 52 : 58),
+          foregroundColor: on ? base : ink,
+          backgroundColor: on ? warm : panel,
+          disabledBackgroundColor: panel,
+          disabledForegroundColor: secondary,
+        ),
+        icon: AnimatedScale(
+          scale: on ? 1 : .86,
+          duration: motion(context),
+          curve: easing,
+          child: const Icon(CupertinoIcons.power, size: 25),
+        ),
       ),
-      icon: const Icon(CupertinoIcons.power, size: 25),
     );
     if (!c.online || !s.canLight) {
       final hint = !c.online
@@ -635,133 +509,167 @@ class LampControls extends StatelessWidget {
             power,
           ],
         ),
-        if (on) ...[
-          SizedBox(height: mood ? 14 : gap + 3),
-          LightSlider(
-            title: '亮度',
-            value: s.effectiveBrightness,
-            low: C3Contract.minBrightness,
-            high: C3Contract.maxBrightness(s.mode),
-            icon: CupertinoIcons.sun_max,
-            commit: c.brightness,
-            enabled: ready,
-            hue: hue,
-            preview: (v) =>
-                preview.value = v == null ? null : s.copy(brightness: v),
-          ),
-          SizedBox(height: mood ? 5 : gap * .65),
-          Text(
-            s.mode == Light.eye
-                ? '舒適光範圍 7–45%；上限由 C3 限制'
-                : s.mode == Light.mood
-                ? '心情光範圍 7–80%；上限由 C3 限制'
-                : '喚醒主亮度範圍 7–100%',
-            style: type(12, color: secondary),
-          ),
-          if (s.mode == Light.eye)
-            LightSlider(
-              title: '色溫',
-              value: s.kelvin,
-              low: 2700,
-              high: 5000,
-              step: 50,
-              icon: CupertinoIcons.thermometer,
-              commit: c.kelvin,
-              enabled: ready,
-              hue: accent,
-              spectrum: kelvins,
-              preview: (v) =>
-                  preview.value = v == null ? null : s.copy(kelvin: v),
-            ),
-          if (s.mode == Light.mood) ...[
-            LightSlider(
-              title: '顏色深淺',
-              value: s.shade,
-              low: 0,
-              high: 100,
-              icon: CupertinoIcons.drop,
-              commit: c.shade,
-              enabled: ready,
-              hue: hue,
-              spectrum: [const Color(0xffe5ddfa), hue],
-              preview: (v) =>
-                  preview.value = v == null ? null : s.copy(shade: v),
-            ),
-            const SizedBox(height: 5),
-            LayoutBuilder(
-              builder: (context, b) {
-                final stacked =
-                    b.maxWidth < 312 ||
-                    MediaQuery.textScalerOf(context).scale(16) > 20;
-                final colors = Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    for (int i = 0; i < shades.length; i++)
-                      Semantics(
-                        selected: s.palette == i,
-                        child: IconButton(
-                          tooltip: shadeNames[i],
-                          onPressed: ready ? () => c.palette(i) : null,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size.square(48),
-                            padding: const EdgeInsets.all(2),
-                          ),
-                          icon: AnimatedContainer(
-                            duration: motion(context),
-                            curve: easing,
-                            width: stacked ? 38 : 36,
-                            height: stacked ? 38 : 36,
-                            decoration: BoxDecoration(
-                              color: shades[i],
-                              shape: BoxShape.circle,
+        MotionSwap(
+          (on, s.mode),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (on) ...[
+                SizedBox(height: mood ? 14 : gap + 3),
+                LightSlider(
+                  title: '亮度',
+                  value: s.effectiveBrightness,
+                  low: C3Contract.minBrightness,
+                  high: C3Contract.maxBrightness(s.mode),
+                  icon: CupertinoIcons.sun_max,
+                  commit: c.brightness,
+                  enabled: ready,
+                  hue: hue,
+                  preview: (v) =>
+                      preview.value = v == null ? null : s.copy(brightness: v),
+                ),
+                SizedBox(height: mood ? 14 : gap),
+                if (s.mode == Light.eye)
+                  LightSlider(
+                    title: '色溫',
+                    value: s.kelvin,
+                    low: 2700,
+                    high: 5000,
+                    step: 50,
+                    icon: CupertinoIcons.thermometer,
+                    commit: c.kelvin,
+                    enabled: ready,
+                    hue: accent,
+                    spectrum: kelvins,
+                    preview: (v) =>
+                        preview.value = v == null ? null : s.copy(kelvin: v),
+                  ),
+                if (s.mode == Light.mood) ...[
+                  LightSlider(
+                    title: '顏色深淺',
+                    value: s.shade,
+                    low: 0,
+                    high: 100,
+                    icon: CupertinoIcons.drop,
+                    commit: c.shade,
+                    enabled: ready,
+                    hue: hue,
+                    spectrum: [const Color(0xffe5ddfa), hue],
+                    preview: (v) =>
+                        preview.value = v == null ? null : s.copy(shade: v),
+                  ),
+                  const SizedBox(height: 5),
+                  LayoutBuilder(
+                    builder: (context, b) {
+                      final stacked =
+                          b.maxWidth < 312 ||
+                          MediaQuery.textScalerOf(context).scale(16) > 20;
+                      final colors = Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          for (int i = 0; i < shades.length; i++)
+                            Semantics(
+                              selected: s.palette == i,
+                              child: IconButton(
+                                tooltip: shadeNames[i],
+                                onPressed: ready ? () => c.palette(i) : null,
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size.square(48),
+                                  padding: const EdgeInsets.all(2),
+                                ),
+                                icon: AnimatedContainer(
+                                  duration: motion(context),
+                                  curve: easing,
+                                  width: stacked ? 38 : 36,
+                                  height: stacked ? 38 : 36,
+                                  decoration: BoxDecoration(
+                                    color: shades[i],
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: MotionSwap(
+                                    s.palette == i,
+                                    s.palette == i
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            color: base,
+                                            size: 23,
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
                             ),
-                            child: s.palette == i
-                                ? const Icon(
-                                    Icons.check_rounded,
-                                    color: base,
-                                    size: 23,
-                                  )
-                                : null,
+                        ],
+                      );
+                      final effects = EffectChoice(
+                        breathing: s.breath,
+                        onChange: ready ? c.breath : null,
+                        inline: !stacked,
+                      );
+                      if (stacked) {
+                        return Column(children: [colors, space, effects]);
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: colors),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: (b.maxWidth * .38).clamp(
+                              110.0,
+                              b.maxWidth - 202,
+                            ),
+                            child: effects,
                           ),
-                        ),
-                      ),
-                  ],
-                );
-                final effects = EffectChoice(
-                  breathing: s.breath,
-                  onChange: ready ? c.breath : null,
-                  inline: !stacked,
-                );
-                if (stacked) return Column(children: [colors, space, effects]);
-                return Row(
-                  children: [
-                    Expanded(child: colors),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: (b.maxWidth * .38).clamp(110.0, b.maxWidth - 202),
-                      child: effects,
-                    ),
-                  ],
-                );
-              },
-            ),
-            if (s.breath) ...[
-              const SizedBox(height:10),
-              Text('呼吸週期  ·  ${s.period} 秒  ·  ${(1/s.period).toStringAsFixed(3)} Hz',style:type(16)),
-              if(s.period==4) const Text('目前眼罩固定 4 秒，更新 C3 韌體後即可調整')
-              else Wrap(spacing:8,children:[for(final n in [6,10,15])
-                ChoiceChip(label:Text('$n 秒'),selected:s.period==n,onSelected:ready ? (_)=>c.setPeriod(n) : null)]),
+                        ],
+                      );
+                    },
+                  ),
+                  MotionSwap(
+                    s.breath,
+                    s.breath
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 10),
+                              Text(
+                                '呼吸週期  ·  ${s.period} 秒  ·  ${(1 / s.period).toStringAsFixed(3)} Hz',
+                                style: type(16),
+                              ),
+                              if (s.period == 4)
+                                const Text('目前眼罩固定 4 秒，更新 C3 韌體後即可調整')
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    for (final n in [6, 10, 15])
+                                      ChoiceChip(
+                                        label: Text('$n 秒'),
+                                        selected: s.period == n,
+                                        onSelected: ready
+                                            ? (_) => c.setPeriod(n)
+                                            : null,
+                                      ),
+                                  ],
+                                ),
+                            ],
+                          )
+                        : const SizedBox.shrink(),
+                    alignment: Alignment.topCenter,
+                  ),
+                ],
+              ] else
+                Padding(
+                  padding: EdgeInsets.only(top: gap + 8),
+                  child: Text(
+                    '燈光已關閉',
+                    textAlign: TextAlign.center,
+                    style: type(16, color: secondary),
+                  ),
+                ),
             ],
-          ],
-        ] else
-          Padding(
-            padding: EdgeInsets.only(top: gap + 8),
-            child: Text(
-              '燈光已關閉',
-              textAlign: TextAlign.center,
-              style: type(16, color: secondary),
-            ),
           ),
+          alignment: Alignment.topCenter,
+        ),
       ],
     );
   }
@@ -787,49 +695,51 @@ class ModeButton extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: AnimatedContainer(
-        duration: motion(context),
-        curve: easing,
-        decoration: BoxDecoration(
-          color: selected ? hue : panel,
-          borderRadius: radius,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: tap,
+      child: PressFeedback(
+        child: AnimatedContainer(
+          duration: motion(context),
+          curve: easing,
+          decoration: BoxDecoration(
+            color: selected ? hue : panel,
             borderRadius: radius,
-            child: SizedBox(
-              height: compact ? 52 : 58,
-              child: LayoutBuilder(
-                builder: (context, b) {
-                  final slim = b.maxWidth < 116;
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      LightSymbol(
-                        mood,
-                        color: selected ? nightInk : accent,
-                        selected: selected,
-                        size: slim ? 22 : 26,
-                      ),
-                      SizedBox(width: slim ? 6 : 10),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            mood ? '心情光' : '舒適光',
-                            style: type(
-                              17,
-                              color: selected ? nightInk : ink,
-                              weight: FontWeight.w600,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: tap,
+              borderRadius: radius,
+              child: SizedBox(
+                height: compact ? 52 : 58,
+                child: LayoutBuilder(
+                  builder: (context, b) {
+                    final slim = b.maxWidth < 116;
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        LightSymbol(
+                          mood,
+                          color: selected ? nightInk : accent,
+                          selected: selected,
+                          size: slim ? 22 : 26,
+                        ),
+                        SizedBox(width: slim ? 6 : 10),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              mood ? '心情光' : '舒適光',
+                              style: type(
+                                17,
+                                color: selected ? nightInk : ink,
+                                weight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),

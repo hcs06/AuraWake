@@ -6,31 +6,14 @@ import android.media.*
 import android.net.Uri
 import android.os.*
 
-fun Context.ringPrefs() = getSharedPreferences("sound", Context.MODE_PRIVATE)
-fun Context.ringIntent(action:String) = PendingIntent.getService(this,0,
-    Intent(this,RingService::class.java).setAction(action),
-    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-fun Context.homeIntent() = PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
-fun Context.planRing(at:Long):Boolean {
-    val manager=getSystemService(AlarmManager::class.java)
-    val op=ringIntent("ring")
-    manager.cancel(op)
-    ringPrefs().edit().remove("at").apply()
-    if(at==0L) { stopService(Intent(this,RingService::class.java)); return true }
-    if(at<=System.currentTimeMillis() || !getSystemService(NotificationManager::class.java).areNotificationsEnabled() ||
-        (Build.VERSION.SDK_INT>=31 && !manager.canScheduleExactAlarms())) return false
-    return try {
-        manager.setAlarmClock(AlarmManager.AlarmClockInfo(at,homeIntent()),op)
-        ringPrefs().edit().putLong("at",at).apply()
-        true
-    } catch (_:SecurityException) { false }
+import java.io.File
+
+fun Context.trackUri(id: String): Uri {
+    if (id.isEmpty()) return RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    require(id.matches(Regex("[a-zA-Z0-9-]+")))
+    return Uri.fromFile(File(filesDir,"$id.mp3"))
 }
-class RestoreAlarm:BroadcastReceiver(){
-    override fun onReceive(context:Context,intent:Intent){
-        val at=context.ringPrefs().getLong("at",0)
-        if(intent.action==Intent.ACTION_BOOT_COMPLETED && at>System.currentTimeMillis()) context.planRing(at)
-    }
-}
+
 fun Context.playRing(uri:Uri,volume:Int,loop:Boolean,failed:()->Unit):MediaPlayer {
     val p=MediaPlayer()
     try {
@@ -46,44 +29,99 @@ fun Context.playRing(uri:Uri,volume:Int,loop:Boolean,failed:()->Unit):MediaPlaye
     } catch(e:Exception){p.release();throw e}
     return p
 }
-class RingService:Service(){
-    private var player:MediaPlayer?=null
-    private val handler=Handler(Looper.getMainLooper())
-    override fun onBind(intent:Intent?)=null
-    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-        if(intent?.action!="ring"){
-            if(intent?.action=="later" && !planRing(System.currentTimeMillis()+300000)){
-                android.widget.Toast.makeText(this,"貪睡設定失敗",android.widget.Toast.LENGTH_LONG).show()
-                return START_NOT_STICKY
+
+class RingService : Service() {
+    private var player: MediaPlayer? = null
+    companion object {
+        var active: String? = null
+            private set
+        var onChanged: (() -> Unit)? = null
+    }
+    private val handler = Handler(Looper.getMainLooper())
+    private val vibrator by lazy { getSystemService(Vibrator::class.java) }
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val store = AlarmStore(this)
+        if (intent?.action != "ring") {
+            if (intent?.action == "later") {
+                val alarm = active?.let { store.alarms.optJSONObject(it) }
+                if (alarm != null) {
+                    if (!store.exact) return START_NOT_STICKY
+                    alarm.put("snoozeAt", System.currentTimeMillis() + alarm.optInt("snooze",5)*60000L)
+                    store.plan()
+                }
             }
             stopSelf()
             return START_NOT_STICKY
         }
-        val prefs=ringPrefs()
-        if(!prefs.getBoolean("enabled",false) || prefs.getLong("at",0)==0L){stopSelf();return START_NOT_STICKY}
-        prefs.edit().remove("at").apply()
-        val nm=getSystemService(NotificationManager::class.java)
-        if(Build.VERSION.SDK_INT>=26) nm.createNotificationChannel(NotificationChannel("wake","起床鈴聲",NotificationManager.IMPORTANCE_HIGH).apply{setSound(null,null)})
-        val b=if(Build.VERSION.SDK_INT>=26) Notification.Builder(this,"wake") else Notification.Builder(this)
-        startForeground(51,b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("AuraWake · 起床時間到了")
+        val alarm = store.plan(firing = true)
+
+        if (alarm == null) {
+            if (active == null) stopSelf()
+            return START_NOT_STICKY
+        }
+        clear()
+        active = alarm.getString("id")
+        onChanged?.invoke()
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
+            NotificationChannel("wake", "起床鈴聲", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null,null)
+            })
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this,"wake") else Notification.Builder(this)
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+        val mins = alarm.optInt("snooze",5)
+        startForeground(51, b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("AuraWake · 起床時間到了")
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(homeIntent()).setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause,"貪睡 5 分鐘",ringIntent("later"))
+            .addAction(android.R.drawable.ic_media_pause,"貪睡 $mins 分鐘",ringIntent("later"))
             .addAction(android.R.drawable.ic_delete,"停止",ringIntent("stop")).build())
-        val volume=prefs.getInt("volume",40)
-        fun fallback(){
-            player?.release()
-            try { player=playRing(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),volume,true){stopSelf()} }
-            catch(_:Exception){stopSelf()}
+        if (store.settings.optBoolean("vibrate",true)) {
+            val pattern = longArrayOf(0,500,250,500,1500)
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+            if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createWaveform(pattern,0),attrs)
+            else vibrator.vibrate(pattern,0,attrs)
         }
-        val uri=prefs.getString("uri",null)
-        if(uri==null)fallback() else try{player=playRing(Uri.parse(uri),volume,true){fallback()}}catch(_:Exception){fallback()}
+        val volume = alarm.optInt("volume",70)
+        val gradual = store.settings.optBoolean("fade",true)
+        fun start(uri: Uri, fail: () -> Unit) {
+            player?.release()
+            player = null
+            try {
+                val p = playRing(uri, if (gradual) 1 else volume,true,fail)
+                player = p
+                if (gradual) for (step in 1..30) handler.postDelayed({
+                    if (player === p) {
+                        val gain = volume * step / 3000f
+                        p.setVolume(gain,gain)
+                    }
+                },step*1000L)
+            } catch (_: Exception) { fail() }
+        }
+        fun fallback() = start(trackUri("")) {
+            start(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)) { stopSelf() }
+        }
+        val uri = if (alarm.has("oldUri")) Uri.parse(alarm.getString("oldUri"))
+            else trackUri(alarm.optString("track"))
+        start(uri) { fallback() }
         handler.postDelayed({stopSelf()},300000)
         return START_NOT_STICKY
     }
-    override fun onDestroy(){
+
+    private fun clear() {
         handler.removeCallbacksAndMessages(null)
+        vibrator.cancel()
         player?.release()
+        player = null
+    }
+    override fun onDestroy() {
+        clear()
+        active = null
+        onChanged?.invoke()
         super.onDestroy()
     }
 }
