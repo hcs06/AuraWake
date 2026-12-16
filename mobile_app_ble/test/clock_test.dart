@@ -60,6 +60,9 @@ void main() {
     });
     await t.pumpWidget(AuraApp(control: Control(clock: () => now)));
     await t.pumpAndSettle();
+    expect(find.byTooltip('眼罩設定'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('鬧鐘'));
+    await t.pumpAndSettle();
   }
 
   Future<void> tap(WidgetTester t, Finder f) async {
@@ -104,6 +107,58 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('system back returns to the default mask tab', (t) async {
+    await open(t, 390);
+    expect(find.text('新增鬧鐘'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('眼罩設定'), findsOneWidget);
+    expect(find.text('新增鬧鐘'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'snooze opens from the tile and cancelling leaves the draft intact',
+    (t) async {
+      await open(t, 390);
+      await tap(t, find.text('新增鬧鐘'));
+      await t.tap(find.text('貪睡'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 32));
+      final start = t.getCenter(find.text('貪睡時間'));
+      await t.pumpAndSettle();
+      final end = t.getCenter(find.text('貪睡時間'));
+      expect(start.dx, greaterThan(end.dx));
+      expect(start.dy, greaterThan(end.dy));
+      for (final n in [3, 5, 10, 15, 20, 30]) {
+        expect(find.bySemanticsLabel('$n 分鐘'), findsOneWidget);
+      }
+      await t.tapAt(const Offset(12, 20));
+      await t.pumpAndSettle();
+      await tap(t, find.text('儲存鬧鐘'));
+      expect((data['alarms'] as Json).values.single['snooze'], 5);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('default snooze works with larger type and reduced motion', (
+    t,
+  ) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.5;
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(t, 360);
+    await tap(t, find.bySemanticsLabel('設定'));
+    await tap(t, find.text('基本設定'));
+    await tap(t, find.text('貪睡時間'));
+    await tap(t, find.bySemanticsLabel('15 分鐘'));
+    expect(data['settings']['snooze'], 15);
+    expect(data['alarms'], isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('page transitions handle rapid navigation and reduced motion', (
     t,
@@ -217,7 +272,7 @@ void main() {
       expect(data['previewVolume'], lessThan(70));
       await tap(t, find.byTooltip('停止試聽'));
       await tap(t, find.text('貪睡'));
-      await tap(t, find.text('10 分鐘').last);
+      await tap(t, find.bySemanticsLabel('10 分鐘'));
       expect(data['alarms'], isEmpty);
       await tap(t, find.text('儲存鬧鐘'));
       final row = (data['alarms'] as Json).values.single as Json;

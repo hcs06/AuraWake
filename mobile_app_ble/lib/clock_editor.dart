@@ -1,20 +1,170 @@
 part of 'clock_ui.dart';
 
-Future<int?> _minutes(BuildContext context, int selected) => showPanel<int>(
-  context,
-  Builder(
-    builder: (ctx) => Sheet('貪睡時間', [
-      for (final n in [3, 5, 10, 15, 20, 30])
-        ListTile(
-          title: Text('$n 分鐘'),
-          trailing: n == selected
-              ? const Icon(Icons.check_rounded, color: accent)
-              : null,
-          onTap: () => Navigator.pop(ctx, n),
+/// The source is the snooze tile (or the row in basic settings), not
+/// the full bottom sheet. Use the same path in reverse when dismissed.
+Future<int?> _minutes(BuildContext source, int selected) {
+  final box = source.findRenderObject() as RenderBox;
+  final origin = box.localToGlobal(box.size.center(Offset.zero));
+  final reduced = MediaQuery.disableAnimationsOf(source);
+  return showGeneralDialog<int>(
+    context: source,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(source).modalBarrierDismissLabel,
+    barrierColor: const Color(0x990b0b14),
+    transitionDuration: reduced
+        ? Duration.zero
+        : const Duration(milliseconds: 300),
+    pageBuilder: (context, _, _) => SafeArea(
+      minimum: const EdgeInsets.all(16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 352),
+          child: _SnoozeMenu(selected),
         ),
-    ]),
-  ),
-);
+      ),
+    ),
+    transitionBuilder: (context, animation, _, child) {
+      if (reduced) return child;
+      final screen = MediaQuery.sizeOf(context);
+      final padding = MediaQuery.paddingOf(context);
+      final center =
+          screen.center(Offset.zero) +
+          Offset(
+            (padding.left.clamp(16, screen.width) -
+                    padding.right.clamp(16, screen.width)) /
+                2,
+            (padding.top.clamp(16, screen.height) -
+                    padding.bottom.clamp(16, screen.height)) /
+                2,
+          );
+      final t = easing.transform(animation.value);
+      return Transform.translate(
+        offset: (origin - center) * (1 - t),
+        child: Transform.scale(
+          scale: .38 + .62 * t,
+          child: Opacity(opacity: (t * 1.7).clamp(0.0, 1.0), child: child),
+        ),
+      );
+    },
+  );
+}
+
+class _SnoozeMenu extends StatelessWidget {
+  const _SnoozeMenu(this.selected);
+  final int selected;
+  static const choices = [3, 5, 10, 15, 20, 30];
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: sheet,
+    borderRadius: BorderRadius.circular(32),
+    clipBehavior: Clip.antiAlias,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 5),
+              const Icon(Icons.snooze_rounded, color: accent, size: 25),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  namesRoute: true,
+                  header: true,
+                  child: Text('貪睡時間', style: type(21, weight: FontWeight.w600)),
+                ),
+              ),
+              CircleAction(
+                Icons.close_rounded,
+                '關閉',
+                () => Navigator.pop(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (ctx, limits) {
+              final large = MediaQuery.textScalerOf(ctx).scale(16) > 21;
+              final columns = large || limits.maxWidth < 242 ? 2 : 3;
+              const gap = 8.0;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final n in choices)
+                    SizedBox(
+                      width: (limits.maxWidth - gap * (columns - 1)) / columns,
+                      child: _choice(ctx, n),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _choice(BuildContext context, int n) {
+    final current = n == selected;
+    return Semantics(
+      selected: current,
+      button: true,
+      child: PressFeedback(
+        child: Material(
+          color: current ? accent : panel,
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(current ? 32 : 18),
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              Navigator.pop(context, n);
+            },
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '$n',
+                          style: number(
+                            30,
+                            color: current ? nightInk : ink,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '\n分鐘',
+                          style: type(
+                            13,
+                            color: current ? nightInk : secondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    semanticsLabel: '$n 分鐘',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                if (current)
+                  const Positioned(
+                    top: 9,
+                    right: 11,
+                    child: Icon(Icons.check_rounded, size: 16, color: nightInk),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 Future<String?> _choose(
   BuildContext context,
@@ -235,10 +385,12 @@ class _EditorState extends State<_Editor> {
                       setState(() => a.volume = v);
                       if (b.playing == a.track) b.setPreviewVolume(v);
                     }),
-                    _SnoozeTile(a.snooze, () async {
-                      final n = await _minutes(context, a.snooze);
-                      if (n != null && mounted) setState(() => a.snooze = n);
-                    }),
+                    Builder(
+                      builder: (source) => _SnoozeTile(a.snooze, () async {
+                        final n = await _minutes(source, a.snooze);
+                        if (n != null && mounted) setState(() => a.snooze = n);
+                      }),
+                    ),
                     left: constraints.maxWidth >= 330 ? 3 : 1,
                     right: constraints.maxWidth >= 330 ? 2 : 1,
                   ),

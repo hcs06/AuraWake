@@ -135,6 +135,8 @@ class _ChannelTile extends StatelessWidget {
       change(!active);
     }
 
+    // One press surface and one transition for both the title and the
+    // detail row. Only the detail's tap target is independent.
     return PressFeedback(
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: active ? 1 : 0),
@@ -147,24 +149,28 @@ class _ChannelTile extends StatelessWidget {
             nightInk.withValues(alpha: .82),
             t,
           )!;
+          final radius = BorderRadius.circular(22 + 4 * t);
           return Material(
             color: Color.lerp(panel, color, t),
             animationDuration: Duration.zero,
-            borderRadius: BorderRadius.circular(22 + 4 * t),
+            borderRadius: radius,
             clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Flexible(
-                  child: Semantics(
-                    container: true,
-                    label: title,
-                    toggled: active,
-                    onTap: toggle,
-                    excludeSemantics: true,
-                    child: InkWell(
+            child: InkWell(
+              onTap: toggle,
+              excludeFromSemantics: true,
+              borderRadius: radius,
+              splashFactory: NoSplash.splashFactory,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Flexible(
+                    child: Semantics(
+                      container: true,
+                      label: title,
+                      toggled: active,
                       onTap: toggle,
+                      excludeSemantics: true,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 14, 15, 0),
                         child: Column(
@@ -182,10 +188,8 @@ class _ChannelTile extends StatelessWidget {
                                     color: Color.lerp(color, nightInk, t),
                                   ),
                                 ),
-                                AnimatedScale(
-                                  scale: active ? 1 : 0,
-                                  duration: motion(context),
-                                  curve: easing,
+                                Transform.scale(
+                                  scale: t,
                                   child: const Icon(
                                     Icons.check_rounded,
                                     size: 22,
@@ -208,46 +212,65 @@ class _ChannelTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
-                Semantics(
-                  button: true,
-                  label: actionLabel,
-                  child: InkWell(
-                    onTap: open,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 3, 10, 12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Tooltip(
-                                message: tooltip ?? detail,
-                                excludeFromSemantics: true,
-                                child: Text(
-                                  detail,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: type(
-                                    14,
-                                    color: detailColor,
-                                    weight: FontWeight.w400,
+                  Semantics(
+                    container: true,
+                    button: true,
+                    label: actionLabel,
+                    child: InkWell(
+                      onTap: open,
+                      splashFactory: NoSplash.splashFactory,
+                      highlightColor: Colors.transparent,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 3, 10, 12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Tooltip(
+                                  message: tooltip ?? detail,
+                                  excludeFromSemantics: true,
+                                  child: DefaultTextStyle(
+                                    style: type(
+                                      14,
+                                      color: detailColor,
+                                      weight: FontWeight.w400,
+                                    ),
+                                    child: AnimatedSwitcher(
+                                      duration: motion(context),
+                                      switchInCurve: easing,
+                                      layoutBuilder: (current, previous) =>
+                                          Stack(
+                                            alignment: Alignment.centerLeft,
+                                            children: [
+                                              for (final old in previous)
+                                                ExcludeSemantics(child: old),
+                                              ?current,
+                                            ],
+                                          ),
+                                      child: Text(
+                                        detail,
+                                        key: ValueKey(detail),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 18,
-                              color: detailColor,
-                            ),
-                          ],
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: detailColor,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },

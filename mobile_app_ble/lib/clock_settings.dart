@@ -82,9 +82,8 @@ class _SettingsState extends State<_Settings> {
       ListenableBuilder(
         listenable: b,
         builder: (_, _) => StatefulBuilder(
-          builder: (ctx, update) => AnimatedSize(
-            duration: motion(ctx),
-            curve: easing,
+          builder: (ctx, update) => resizeWithMotion(
+            ctx,
             alignment: Alignment.topCenter,
             child: Sheet(title, content(update)),
           ),
@@ -160,12 +159,15 @@ class _SettingsState extends State<_Settings> {
                         await b.call('settings', {'volume': v});
                       },
                     ),
-                    row(Icons.snooze_rounded, '貪睡時間', () async {
-                      final minutes = await _minutes(context, b.snooze);
-                      if (minutes != null) {
-                        await b.call('settings', {'snooze': minutes});
-                      }
-                    }, value: '${b.snooze} 分鐘'),
+                    Builder(
+                      builder: (source) =>
+                          row(Icons.snooze_rounded, '貪睡時間', () async {
+                            final minutes = await _minutes(source, b.snooze);
+                            if (minutes != null) {
+                              await b.call('settings', {'snooze': minutes});
+                            }
+                          }, value: '${b.snooze} 分鐘'),
+                    ),
                     toggle(Icons.graphic_eq_rounded, '音量漸強', 'fade'),
                     toggle(Icons.vibration_rounded, '震動提醒', 'vibrate'),
                     toggle(Icons.schedule_rounded, '24 小時制', 'clock24'),
@@ -266,7 +268,7 @@ class _SettingsState extends State<_Settings> {
               () => showAboutDialog(
                 context: context,
                 applicationName: 'AuraWake',
-                applicationVersion: '0.3.6',
+                applicationVersion: '0.3.7',
                 applicationIcon: const SunriseMark(width: 36),
               ),
             ),

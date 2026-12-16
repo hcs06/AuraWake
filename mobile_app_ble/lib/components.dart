@@ -3,6 +3,23 @@ import 'package:flutter/material.dart';
 
 import 'art.dart';
 
+/// A zero-duration AnimatedSize can request a second layout during layout.
+/// Remove it entirely when the user disables motion.
+Widget resizeWithMotion(
+  BuildContext context, {
+  required Widget child,
+  Alignment alignment = Alignment.center,
+}) {
+  final duration = motion(context);
+  if (duration == Duration.zero) return child;
+  return AnimatedSize(
+    duration: duration,
+    curve: easing,
+    alignment: alignment,
+    child: child,
+  );
+}
+
 /// Fade between two meanings of the same control. Outgoing content cannot
 /// be tapped or read by a screen reader while it leaves.
 class MotionSwap extends StatelessWidget {

@@ -36,8 +36,7 @@ void main() {
     await t.pumpWidget(AuraApp(control: c));
 
     await t.pumpAndSettle();
-    await t.tap(find.text('眼罩'));
-    await t.pumpAndSettle();
+    expect(find.byTooltip('眼罩設定'), findsOneWidget);
     return c;
   }
 

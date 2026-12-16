@@ -27,7 +27,8 @@ class ClockHome extends StatefulWidget {
 
 class _ClockHomeState extends State<ClockHome> {
   late final b = AlarmBook(widget.c)..start();
-  int page = 0;
+  static const _homePage = 1; // 眼罩
+  int page = _homePage;
   bool compact = false;
   @override
   void dispose() {
@@ -48,9 +49,9 @@ class _ClockHomeState extends State<ClockHome> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: page == 0,
+      canPop: page == _homePage,
       onPopInvokedWithResult: (done, _) {
-        if (!done) go(0);
+        if (!done) go(_homePage);
       },
       child: Scaffold(
         body: Stack(
@@ -232,9 +233,8 @@ class _Dock extends StatelessWidget {
                                                     ),
                                                   ),
                                             ),
-                                            AnimatedSize(
-                                              duration: motion(context),
-                                              curve: easing,
+                                            resizeWithMotion(
+                                              context,
                                               child: !compact || i == index
                                                   ? Padding(
                                                       padding:
