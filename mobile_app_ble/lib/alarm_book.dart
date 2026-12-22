@@ -112,16 +112,22 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
   ];
   bool _savingEvent = false;
   Future<void> capture() async {
-    if (!loaded || _disposed || !c.linked || !c.state.enhanced || _savingEvent)
+    if (!loaded ||
+        _disposed ||
+        !c.linked ||
+        !c.state.enhanced ||
+        _savingEvent) {
       return;
+    }
     final s = c.state;
     final rows = history;
     final entry = s.sleep.sublist(5);
     final fresh = entry.first > 0 && !rows.any((r) => listEquals(r, entry));
     if (!fresh &&
         settings['planDevice'] == c.lastId &&
-        settings['sunrise'] == s.duration)
+        settings['sunrise'] == s.duration) {
       return;
+    }
     _savingEvent = true;
     try {
       await call('settings', {
@@ -156,19 +162,25 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
       (last == 0 ? <int>[] : [last]);
   bool get multi => c.state.queued.length == 2;
   int get desired => targets.firstOrNull ?? 0;
-  bool get matches => listEquals(targets, c.state.slots);
+  bool get matches => listEquals(deviceTargets, c.state.slots);
+
+  // The phone keeps the complete schedule. Only a single BLE transfer
+  // is bounded by the number of slots advertised by this firmware.
+  int get slotCount => c.linked ? 1 + c.state.queued.length : 3;
+  List<int> get deviceTargets => targets.take(slotCount).toList();
+
   List<int> get targets {
+    final now = c.now().millisecondsSinceEpoch;
+    final skipped = dismissed.toSet();
     final times =
         alarms
-            .where(
-              (a) => a.on && a.mask && a.at > c.now().millisecondsSinceEpoch,
-            )
+            .where((a) => a.on && a.mask && a.at > now)
             .map((a) => a.at ~/ 1000)
-            .where((t) => !dismissed.contains(t))
+            .where((t) => !skipped.contains(t))
             .toSet()
             .toList()
           ..sort();
-    return times.take(!c.linked || multi ? 3 : 1).toList();
+    return times;
   }
 
   int get last => settings['lastMask'] ?? 0;
@@ -188,7 +200,7 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
       return null;
     }
     if (!c.linked) {
-      if (owns && listEquals(saved, targets)) return '曾同步至眼罩，點此重新確認';
+      if (owns && listEquals(saved, deviceTargets)) return '曾同步至眼罩，點此重新確認';
       if (saved.any((t) => t > epoch(c.now()))) return '舊時間可能仍生效，點此同步眼罩';
       return '眼罩待同步，點此連接';
     }
@@ -225,6 +237,7 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  List<int> _previousSlots = const [];
   bool _running = false;
   bool _deferred = false;
   void _connection() {
@@ -233,9 +246,21 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
       _deferred = false;
       scheduleMicrotask(sync);
     }
+    // Also refill when a state notification skips the running phase,
+    // e.g. the user stopped a sunrise from the mask itself.
+    final slots = c.linked ? c.state.slots : const <int>[];
+    final advanced =
+        _connected &&
+        c.linked &&
+        _previousSlots.isNotEmpty &&
+        slots.length < _previousSlots.length &&
+        !slots.contains(_previousSlots.first);
+    _previousSlots = slots;
     final ended = _running && !c.state.running;
     _running = c.state.running;
-    if (ended && c.linked) scheduleMicrotask(sync);
+    if ((ended || advanced) && c.linked && !c.state.running && !syncing) {
+      scheduleMicrotask(sync);
+    }
     if (_connected != c.linked) {
       _connected = c.linked;
       if (c.linked) scheduleMicrotask(sync);
@@ -316,16 +341,23 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
     }
-    final times = targets;
+    final times = deviceTargets;
     final target = times.firstOrNull ?? 0;
     final device = c.lastId;
     try {
       // 重啟後若先校時，已離線取消的排程可能立即點燈。先撤銷再校時。
-      if (!clockReady && c.state.enhanced && !c.state.running &&
-          owns && saved.contains(c.state.alarm) && !times.contains(c.state.alarm)) {
+      if (!clockReady &&
+          c.state.enhanced &&
+          !c.state.running &&
+          owns &&
+          saved.contains(c.state.alarm) &&
+          !times.contains(c.state.alarm)) {
         if (!await c.cancel() || !c.linked || device != c.lastId) return;
       }
-      if (!clockReady && target == 0 && !c.state.running && c.state.enhanced &&
+      if (!clockReady &&
+          target == 0 &&
+          !c.state.running &&
+          c.state.enhanced &&
           c.state.alarm == 0) {
         if (!await c.sync() || !c.linked || device != c.lastId) return;
       }
@@ -364,7 +396,8 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       syncing = false;
       _emit();
-      if (!_disposed && (!listEquals(times, targets) || device != c.lastId)) {
+      if (!_disposed &&
+          (!listEquals(times, deviceTargets) || device != c.lastId)) {
         scheduleMicrotask(sync);
       }
     }

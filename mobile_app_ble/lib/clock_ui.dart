@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'alarm_book.dart';
 import 'art.dart';
 import 'horizon.dart';
+import 'sunrise_dial.dart';
 import 'components.dart';
 import 'controller.dart';
 import 'devices.dart';
@@ -15,6 +17,7 @@ import 'wake_sheet.dart';
 
 part 'expressive.dart';
 part 'clock_editor.dart';
+part 'alarm_list.dart';
 part 'clock_settings.dart';
 
 class ClockHome extends StatefulWidget {
@@ -409,19 +412,13 @@ class _Alarms extends StatelessWidget {
       label: Text(message, textAlign: TextAlign.center),
     );
     final needsSync =
-        wait != null &&
-        (!c.linked || !b.clockReady || !b.matches);
+        wait != null && (!c.linked || !b.clockReady || !b.matches);
     final empty = rows.isEmpty;
-    return _page([
-      if (rows.where((a) => a.on && a.mask).length > 1)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            '${!c.linked ? "連線後確認眼罩排程" : b.multi ? "眼罩最多儲存最近 3 組，目前 ${c.state.slots.length} 組" : "此韌體只支援最近 1 組"}，後續需連線同步。\n${b.syncStatus ?? ""}',
-            style: type(14),
-          ),
-        ),
-      Row(
+    final queued = b.targets.toSet();
+    final pending = queued.difference(b.deviceTargets.toSet());
+    final header = Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 6),
+      child: Row(
         children: [
           const SunriseMark(width: 26),
           const SizedBox(width: 10),
@@ -439,133 +436,169 @@ class _Alarms extends StatelessWidget {
           ),
         ],
       ),
-      if (c.online && c.state.wakeBrightness != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: LightSlider(
-            title: '日出亮度 · 所有鬧鐘',
-            icon: Icons.wb_twilight_rounded,
-            value: c.state.wakeBrightness!,
-            low: C3Contract.minBrightness,
-            high: C3Contract.wakeMaxBrightness,
-            commit: c.setWakeBrightness,
+    );
+    final brightness = c.online ? c.state.wakeBrightness : null;
+    final dial = brightness == null
+        ? null
+        : SunriseDial(
+            value: brightness,
             enabled: !c.busy,
-            preview: (_) {},
-            hue: peach,
-          ),
-        )
-      else if (!c.online)
-        connect('連接眼罩設定日出亮度')
-      else
-        Text('更新眼罩韌體後可預設日出亮度', style: type(14)),
-      MotionSwap(
-        permission,
-        permission
-            ? ActionRow(
-                Icons.notifications_none_rounded,
-                '開啟鬧鐘權限',
-                onTap: () => b.call('authorize', {
-                  'id': b.status['notifications'] == true
-                      ? 'exact'
-                      : 'notifications',
-                }),
-              )
-            : const SizedBox.shrink(),
-      ),
-      MotionSwap(
-        maskRow == null && needsSync ? wait : null,
-        needsSync && maskRow == null ? connect(wait) : const SizedBox.shrink(),
-      ),
-      MotionSwap(
-        empty,
-        empty
-            ? Column(
-                children: [
-                  SizedBox(
-                    height: (MediaQuery.sizeOf(context).height * .19).clamp(
-                      46,
-                      195,
+            commit: c.setWakeBrightness,
+          );
+    final summaryPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!c.online)
+          connect('連接眼罩設定日出亮度')
+        else if (brightness == null)
+          Text('更新眼罩韌體後可預設日出亮度', style: type(14)),
+        MotionSwap(
+          permission,
+          permission
+              ? ActionRow(
+                  Icons.notifications_none_rounded,
+                  '開啟鬧鐘權限',
+                  onTap: () => b.call('authorize', {
+                    'id': b.status['notifications'] == true
+                        ? 'exact'
+                        : 'notifications',
+                  }),
+                )
+              : const SizedBox.shrink(),
+        ),
+        MotionSwap(
+          maskRow == null && needsSync ? wait : null,
+          needsSync && maskRow == null
+              ? connect(wait)
+              : const SizedBox.shrink(),
+        ),
+        MotionSwap(
+          empty,
+          empty
+              ? Column(
+                  children: [
+                    SizedBox(
+                      height:
+                          (MediaQuery.sizeOf(context).height *
+                                  (dial == null ? .19 : .115))
+                              .clamp(46, 195),
                     ),
-                  ),
-                  const Horizon(daylight: true),
-                  const SizedBox(height: 32),
-                  PressFeedback(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(160, 54),
-                        textStyle: type(17),
+                    dial ?? const Horizon(daylight: true),
+                    const SizedBox(height: 32),
+                    PressFeedback(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(160, 54),
+                          textStyle: type(17),
+                        ),
+                        onPressed: () => edit(),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('新增鬧鐘'),
                       ),
-                      onPressed: () => edit(),
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('新增鬧鐘'),
                     ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: MediaQuery.sizeOf(context).height < 720 ? 12 : 26,
-                  ),
-                  Center(
-                    child: SizedBox(
-                      width: 215,
-                      height: 57,
-                      child: FittedBox(
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: MediaQuery.sizeOf(context).height < 720 ? 12 : 26,
+                    ),
+                    if (dial == null) ...[
+                      Center(
                         child: SizedBox(
-                          width: 360,
-                          child: Horizon(daylight: next != null),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 13),
-                  MotionSwap(
-                    summary,
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        summary,
-                        style: type(
-                          29,
-                          weight: FontWeight.w600,
-                          color: next == null ? secondary : ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    height: MediaQuery.sizeOf(context).height < 720 ? 22 : 34,
-                  ),
-                  MotionSwap(
-                    rows.map((a) => a.id).join('/'),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final a in rows)
-                          Padding(
-                            key: ValueKey(a.id),
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _AlarmCard(
-                              b: b,
-                              alarm: a,
-                              edit: () => edit(a),
-                              nextDay: next == a ? day : null,
-                              connection: needsSync && maskRow == a
-                                  ? connect(wait)
-                                  : null,
+                          width: 215,
+                          height: 57,
+                          child: FittedBox(
+                            child: SizedBox(
+                              width: 360,
+                              child: Horizon(daylight: next != null),
                             ),
                           ),
-                      ],
+                        ),
+                      ),
+                      const SizedBox(height: 13),
+                    ],
+                    MotionSwap(
+                      summary,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          summary,
+                          style: type(
+                            29,
+                            weight: FontWeight.w600,
+                            color: next == null ? secondary : ink,
+                          ),
+                        ),
+                      ),
                     ),
-                    alignment: Alignment.topCenter,
+                    if (dial != null) ...[const SizedBox(height: 10), dial],
+                    SizedBox(
+                      height: MediaQuery.sizeOf(context).height < 720 ? 16 : 24,
+                    ),
+                    if (pending.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Text(
+                          c.linked
+                              ? '另有 ${pending.length} 個眼罩時段排隊中，保持連線即可依序補上。'
+                              : '手機已儲存全部鬧鐘，請連線確認眼罩排程。',
+                          style: type(14, color: secondary),
+                        ),
+                      ),
+                  ],
+                ),
+          alignment: Alignment.topCenter,
+        ),
+      ],
+    );
+    return SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 570),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 82),
+            child: Column(
+              children: [
+                header,
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(child: summaryPanel),
+                      _AlarmList(
+                        rows: rows,
+                        builder: (a) => _HoldToDelete(
+                          key: ValueKey(a.id),
+                          enabled: b.status['ringing'] != a.id,
+                          remove: () => b.change(a, remove: true),
+                          builder: (offset) => _AlarmCard(
+                            swipeOffset: offset,
+                            b: b,
+                            alarm: a,
+                            edit: () => edit(a),
+                            nextDay: next == a ? day : null,
+                            queued:
+                                a.on &&
+                                a.mask &&
+                                pending.contains(a.at ~/ 1000) &&
+                                !b.maskReady(a),
+                            connection: needsSync && maskRow == a
+                                ? connect(wait)
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                    ],
                   ),
-                ],
-              ),
-        alignment: Alignment.topCenter,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-    ]);
+    );
   }
 }
 
@@ -576,12 +609,16 @@ class _AlarmCard extends StatelessWidget {
     required this.edit,
     required this.nextDay,
     required this.connection,
+    required this.queued,
+    required this.swipeOffset,
   });
   final AlarmBook b;
   final Alarm alarm;
   final VoidCallback edit;
   final String? nextDay;
   final Widget? connection;
+  final bool queued;
+  final double swipeOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -590,122 +627,129 @@ class _AlarmCard extends StatelessWidget {
     final focused = nextDay != null;
     final repeat = a.repeat;
     final time = b.format(a.time);
-    final channels = [if (a.music) '音樂', if (a.mask) '眼罩'].join('＋');
+    final channels = [
+      if (a.music) '音樂',
+      if (a.mask) queued ? '眼罩待排入' : '眼罩',
+    ].join('＋');
     final enabled = a.on || snooze;
     final duration = motion(context);
-    return PressFeedback(
-      scale: .983,
-      child: AnimatedContainer(
-        duration: duration,
-        curve: easing,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          color: focused
-              ? const Color(0xff333044)
-              : enabled
-              ? panel
-              : const Color(0xff22222c),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          clipBehavior: Clip.antiAlias,
-          borderRadius: BorderRadius.circular(26),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: edit,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 15, 13, 15),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: AnimatedOpacity(
-                          duration: duration,
-                          opacity: enabled ? 1 : .55,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: MotionSwap(
-                                      time,
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          time,
-                                          style: number(
-                                            39,
-                                            weight: FontWeight.w500,
-                                          ),
+    final reveal = (swipeOffset / _deleteReveal).clamp(0.0, 1.0);
+    return AnimatedContainer(
+      duration: duration,
+      curve: easing,
+      decoration: BoxDecoration(
+        borderRadius: _alarmRadius,
+        color: focused
+            ? const Color(0xff333044)
+            : enabled
+            ? panel
+            : const Color(0xff22222c),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: _alarmRadius,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: edit,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 15, 13, 15),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: AnimatedOpacity(
+                        duration: duration,
+                        opacity: enabled ? 1 : .55,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: MotionSwap(
+                                    time,
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        time,
+                                        style: number(
+                                          39,
+                                          weight: FontWeight.w500,
                                         ),
                                       ),
                                     ),
                                   ),
-                                  if (!snooze)
-                                    MotionSwap(
-                                      nextDay,
-                                      nextDay == null
-                                          ? const SizedBox.shrink()
-                                          : Padding(
-                                              padding: const EdgeInsets.only(
-                                                left: 10,
-                                              ),
-                                              child: Text(
-                                                nextDay!,
-                                                style: type(14, color: accent),
-                                              ),
+                                ),
+                                if (!snooze)
+                                  MotionSwap(
+                                    nextDay,
+                                    nextDay == null
+                                        ? const SizedBox.shrink()
+                                        : Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 10,
                                             ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 5),
-                              Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    repeat,
-                                    style: type(14, color: secondary),
+                                            child: Text(
+                                              nextDay!,
+                                              style: type(14, color: accent),
+                                            ),
+                                          ),
                                   ),
-                                  Text(
-                                    '  ·  $channels',
-                                    style: type(14, color: secondary),
-                                  ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(repeat, style: type(14, color: secondary)),
+                                Text(
+                                  '  ·  $channels',
+                                  style: type(14, color: secondary),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Transform.translate(
+                      offset: Offset(-swipeOffset, 0),
+                      child: Opacity(
+                        opacity: 1 - reveal,
+                        child: Semantics(
+                          label: '啟用 $time',
+                          child: Switch(
+                            value: a.on,
+                            onChanged: (v) async {
+                              HapticFeedback.selectionClick();
+                              final ok = await b.change(
+                                Alarm.from(a.json)..on = v,
+                              );
+                              if (!ok && context.mounted) edit();
+                            },
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Semantics(
-                        label: '啟用 $time',
-                        child: Switch(
-                          value: a.on,
-                          onChanged: (v) async {
-                            HapticFeedback.selectionClick();
-                            final ok = await b.change(
-                              Alarm.from(a.json)..on = v,
-                            );
-                            if (!ok && context.mounted) edit();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              MotionSwap(
-                (snooze, connection != null),
-                !snooze && connection == null
-                    ? const SizedBox.shrink()
-                    : Column(
+            ),
+            MotionSwap(
+              (snooze, connection != null),
+              !snooze && connection == null
+                  ? const SizedBox.shrink()
+                  : Transform.translate(
+                      offset: Offset(-swipeOffset / 2, 0),
+                      child: Column(
                         children: [
-                          const Divider(
+                          Divider(
                             height: 1,
-                            indent: 18,
-                            endIndent: 18,
+                            indent: 18 + swipeOffset / 2,
+                            endIndent: 18 + swipeOffset / 2,
                             color: Color(0x22ffffff),
                           ),
                           if (snooze)
@@ -719,9 +763,9 @@ class _AlarmCard extends StatelessWidget {
                           ?connection,
                         ],
                       ),
-              ),
-            ],
-          ),
+                    ),
+            ),
+          ],
         ),
       ),
     );

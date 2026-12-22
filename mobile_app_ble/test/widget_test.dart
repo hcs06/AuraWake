@@ -328,6 +328,48 @@ void main() {
     }
     await t.pumpWidget(const SizedBox());
   });
+  testWidgets('select a breathing speed and keep it across mode changes', (t) async {
+    final c = await open(t, const Size(390, 844));
+    await t.tap(find.text('心情光'));
+    await t.pumpAndSettle();
+    expect(find.text('6 秒'), findsNothing);
+    await t.tap(find.text('呼吸'));
+    await t.pump();
+    for (var frame = 0; frame < 8; frame++) {
+      await t.pump(const Duration(milliseconds: 90));
+    }
+    expect(find.textContaining('Hz'), findsNothing);
+    for (final seconds in [10, 15, 6]) {
+      final chip = find.text('$seconds 秒');
+      expect(chip, findsOneWidget);
+      expect(t.getBottomRight(chip).dy, lessThan(t.getTopLeft(find.text('眼罩')).dy));
+      await t.tap(chip);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(c.state.period, seconds);
+      expect(c.state.breath, isTrue);
+    }
+    await t.tap(find.text('恆亮'));
+    await t.pumpAndSettle();
+    expect(c.state.breath, isFalse);
+    expect(find.text('6 秒'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('legacy masks and larger type use the fixed breathing message', (t) async {
+    final c = await open(t, const Size(320, 740), scale: 1.5);
+    await t.ensureVisible(find.text('心情光'));
+    await t.tap(find.text('心情光'));
+    await t.pumpAndSettle();
+    c.sim.state = c.state.copy(breath: true, period: 4);
+    c.setAuto(c.autoLink);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('固定為 4 秒'), findsOneWidget);
+    expect(find.text('6 秒'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
   for (final s in [
     const Size(320, 640),
     const Size(840, 420),
@@ -341,6 +383,8 @@ void main() {
       expect(c.state.mode, Light.mood);
       expect(find.text('日出喚醒'), findsNothing);
       await t.tap(find.bySemanticsLabel('鬧鐘'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('新增鬧鐘'));
       await t.pumpAndSettle();
       await t.tap(find.text('新增鬧鐘'));
       await t.pumpAndSettle();
