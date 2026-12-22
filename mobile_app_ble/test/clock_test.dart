@@ -203,7 +203,7 @@ void main() {
       final shape = t.widget<Material>(row).borderRadius;
       final panel = find.byKey(const ValueKey('delete-panel'));
       expect(panel, findsNothing);
-      final g = await swipe(t, '07:00', 46);
+      final g = await swipe(t, '07:00', 48);
       void verify(double distance) {
         final rect = t.getRect(panel);
         final moved = t.getRect(row);
@@ -217,16 +217,16 @@ void main() {
         expect(paint.borderRadius, shape);
       }
 
-      verify(40);
+      verify(38);
       await g.moveBy(const Offset(38, 0));
       await t.pump();
-      verify(78);
+      verify(60);
       await g.moveBy(const Offset(74, 0));
       await t.pump();
-      verify(card.height);
+      verify(60);
       await g.moveBy(const Offset(-47, 0));
       await t.pump();
-      verify(105);
+      verify(60);
       await g.up();
       await t.pumpAndSettle();
       expect(panel, findsNothing);
@@ -236,7 +236,7 @@ void main() {
   );
 
   testWidgets(
-    'a normal alarm stops sliding at a square and follows the finger back',
+    'a short alarm uses the same compact action width and follows the finger back',
     (t) async {
       populate(2);
       await open(t, 390);
@@ -247,14 +247,14 @@ void main() {
       final card = t.getRect(row);
       final gesture = await swipe(t, '07:01', 210);
       final panel = find.byKey(const ValueKey('delete-panel'));
-      expect(t.getSize(panel), Size.square(card.height));
-      expect(t.getRect(row).left, closeTo(card.left + card.height + 6, .01));
+      expect(t.getSize(panel), Size(60, card.height));
+      expect(t.getRect(row).left, closeTo(card.left + 66, .01));
       await gesture.moveBy(const Offset(-70, 0));
       await t.pump();
-      expect(t.getSize(panel), Size.square(card.height));
-      await gesture.moveBy(const Offset(-90, 0));
+      expect(t.getSize(panel), Size(60, card.height));
+      await gesture.moveBy(const Offset(-92, 0));
       await t.pump();
-      expect(t.getSize(panel).width, closeTo(44, .01));
+      expect(t.getSize(panel).width, closeTo(38, .01));
       await gesture.up();
       await t.pumpAndSettle();
       expect(data['alarms'], hasLength(2));

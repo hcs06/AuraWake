@@ -1,5 +1,8 @@
 part of 'clock_ui.dart';
 
+const _deleteGap = 6.0;
+const _deleteReveal = 60.0 + _deleteGap;
+
 /// The row owns the gesture. Let the switch win horizontal drags that start
 /// on its thumb, and leave vertical gestures to the scroll view.
 class _HoldToDelete extends StatefulWidget {
@@ -20,7 +23,6 @@ class _HoldToDelete extends StatefulWidget {
 class _HoldToDeleteState extends State<_HoldToDelete>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _hold = Duration(milliseconds: 1500);
-  static const _gap = 6.0;
   static const _threshold = 72.0;
   late final progress = AnimationController(
     vsync: this,
@@ -28,7 +30,7 @@ class _HoldToDeleteState extends State<_HoldToDelete>
     animationBehavior: AnimationBehavior.preserve,
   );
   Timer? deadline;
-  double drag = 0;
+  double get drag => (travel / _threshold).clamp(0.0, 1.0) * _deleteReveal;
   double travel = 0;
   bool removing = false;
   bool visible = false;
@@ -71,7 +73,6 @@ class _HoldToDeleteState extends State<_HoldToDelete>
     deadline?.cancel();
     deadline = null;
     progress.stop();
-    drag = 0;
     travel = 0;
   }
 
@@ -86,11 +87,10 @@ class _HoldToDeleteState extends State<_HoldToDelete>
     final dx = event.delta.dx;
     if (drag == 0 && dx <= 0) return;
     setState(() {
-      // Keep tracking the finger past the square limit so a slight
+      // Keep tracking the finger past the reveal limit so a slight
       // reversal at full extension does not cancel the countdown.
       travel = (travel + dx).clamp(0.0, double.infinity);
-      drag = travel.clamp(0.0, context.size!.height + _gap);
-      if (drag < _threshold) {
+      if (travel < _threshold) {
         deadline?.cancel();
         deadline = null;
         progress.stop();
@@ -108,7 +108,7 @@ class _HoldToDeleteState extends State<_HoldToDelete>
         !visible ||
         !widget.enabled ||
         deadline == null ||
-        drag < _threshold ||
+        travel < _threshold ||
         removing) {
       return;
     }
@@ -149,12 +149,12 @@ class _HoldToDeleteState extends State<_HoldToDelete>
               children: [
                 // Let the alarm determine the height, including extra rows
                 // for snooze and mask syncing. No paint beneath its corners.
-                if (dx > _gap)
+                if (dx > _deleteGap)
                   Positioned(
                     top: 0,
                     bottom: 0,
                     left: 0,
-                    width: dx - _gap,
+                    width: dx - _deleteGap,
                     child: _DeletePanel(armed: armed, progress: progress),
                   ),
                 Transform.translate(
@@ -202,7 +202,7 @@ class _DeletePanel extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: SizedBox.square(
-            dimension: 58,
+            dimension: 48,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -210,7 +210,7 @@ class _DeletePanel extends StatelessWidget {
                   duration: duration,
                   opacity: armed ? 1 : 0,
                   child: SizedBox.square(
-                    dimension: 50,
+                    dimension: 38,
                     child: AnimatedBuilder(
                       animation: progress,
                       builder: (_, _) => CircularProgressIndicator(
@@ -218,7 +218,7 @@ class _DeletePanel extends StatelessWidget {
                             ? (progress.value * 3).floor() / 3
                             : progress.value,
                         strokeCap: StrokeCap.round,
-                        strokeWidth: 3.5,
+                        strokeWidth: 3,
                         color: coral,
                         backgroundColor: const Color(0x40ffa89e),
                       ),
@@ -231,7 +231,7 @@ class _DeletePanel extends StatelessWidget {
                   scale: armed ? .88 : 1,
                   child: const Icon(
                     Icons.delete_outline_rounded,
-                    size: 32,
+                    size: 26,
                     color: coral,
                   ),
                 ),

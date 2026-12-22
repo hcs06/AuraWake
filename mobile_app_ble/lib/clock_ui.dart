@@ -636,7 +636,7 @@ class _AlarmCard extends StatelessWidget {
     ].join('＋');
     final enabled = a.on || snooze;
     final duration = motion(context);
-    final reveal = (swipeOffset / 72).clamp(0.0, 1.0);
+    final reveal = (swipeOffset / _deleteReveal).clamp(0.0, 1.0);
     return AnimatedContainer(
       duration: duration,
       curve: easing,
