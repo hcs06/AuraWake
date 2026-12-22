@@ -190,6 +190,77 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'delete panel follows the right drag and matches tall alarm corners',
+    (t) async {
+      populate(1, mask: true);
+      await open(t, 390);
+      final label = find.text('07:00');
+      final row = find
+          .ancestor(of: label, matching: find.byType(Material))
+          .first;
+      final card = t.getRect(row);
+      final shape = t.widget<Material>(row).borderRadius;
+      final panel = find.byKey(const ValueKey('delete-panel'));
+      expect(panel, findsNothing);
+      final g = await swipe(t, '07:00', 46);
+      void verify(double distance) {
+        final rect = t.getRect(panel);
+        final moved = t.getRect(row);
+        expect(rect.left, closeTo(card.left, .01));
+        expect(rect.top, closeTo(moved.top, .01));
+        expect(rect.bottom, closeTo(moved.bottom, .01));
+        expect(rect.width, closeTo(distance, .01));
+        expect(rect.right, closeTo(moved.left, .01));
+        final paint =
+            t.widget<AnimatedContainer>(panel).decoration as BoxDecoration;
+        expect(paint.borderRadius, shape);
+      }
+
+      verify(46);
+      await g.moveBy(const Offset(38, 0));
+      await t.pump();
+      verify(84);
+      await g.moveBy(const Offset(74, 0));
+      await t.pump();
+      verify(card.height);
+      await g.moveBy(const Offset(-47, 0));
+      await t.pump();
+      verify(111);
+      await g.up();
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(t.getRect(row), card);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a normal alarm stops sliding at a square and follows the finger back',
+    (t) async {
+      populate(2);
+      await open(t, 390);
+      final time = find.text('07:01');
+      final row = find
+          .ancestor(of: time, matching: find.byType(Material))
+          .first;
+      final card = t.getRect(row);
+      final gesture = await swipe(t, '07:01', 210);
+      final panel = find.byKey(const ValueKey('delete-panel'));
+      expect(t.getSize(panel), Size.square(card.height));
+      expect(t.getRect(row).left, closeTo(card.left + card.height, .01));
+      await gesture.moveBy(const Offset(-70, 0));
+      await t.pump();
+      expect(t.getSize(panel), Size.square(card.height));
+      await gesture.moveBy(const Offset(-90, 0));
+      await t.pump();
+      expect(t.getSize(panel).width, closeTo(50, .01));
+      await gesture.up();
+      await t.pumpAndSettle();
+      expect(data['alarms'], hasLength(2));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('right drag deletes only the held alarm after three seconds', (
     t,
   ) async {

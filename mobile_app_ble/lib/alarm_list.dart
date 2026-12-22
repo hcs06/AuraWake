@@ -5,11 +5,11 @@ part of 'clock_ui.dart';
 class _HoldToDelete extends StatefulWidget {
   const _HoldToDelete({
     super.key,
-    required this.child,
+    required this.builder,
     required this.remove,
     required this.enabled,
   });
-  final Widget child;
+  final Widget Function(double offset) builder;
   final Future<bool> Function() remove;
   final bool enabled;
 
@@ -21,7 +21,6 @@ class _HoldToDeleteState extends State<_HoldToDelete>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _hold = Duration(seconds: 3);
   static const _threshold = 72.0;
-  static const _reveal = 146.0;
   late final progress = AnimationController(
     vsync: this,
     duration: _hold,
@@ -29,6 +28,7 @@ class _HoldToDeleteState extends State<_HoldToDelete>
   );
   Timer? deadline;
   double drag = 0;
+  double travel = 0;
   bool removing = false;
   bool visible = false;
 
@@ -71,6 +71,7 @@ class _HoldToDeleteState extends State<_HoldToDelete>
     deadline = null;
     progress.stop();
     drag = 0;
+    travel = 0;
   }
 
   void _cancel() {
@@ -84,7 +85,10 @@ class _HoldToDeleteState extends State<_HoldToDelete>
     final dx = event.delta.dx;
     if (drag == 0 && dx <= 0) return;
     setState(() {
-      drag = (drag + dx).clamp(0.0, _reveal);
+      // Keep tracking the finger past the square limit so a slight
+      // reversal at full extension does not cancel the countdown.
+      travel = (travel + dx).clamp(0.0, double.infinity);
+      drag = travel.clamp(0.0, context.size!.height);
       if (drag < _threshold) {
         deadline?.cancel();
         deadline = null;
@@ -131,41 +135,36 @@ class _HoldToDeleteState extends State<_HoldToDelete>
       onHorizontalDragEnd: (_) => _cancel(),
       onHorizontalDragCancel: _cancel,
       child: TweenAnimationBuilder<double>(
-        tween: Tween(end: armed ? _reveal : drag),
-        duration: !armed && drag > 0 ? Duration.zero : motion(context),
+        // Follow the finger even after arming. Only the return is animated.
+        tween: Tween(end: drag),
+        duration: drag == 0 ? motion(context) : Duration.zero,
         curve: easing,
-        child: IgnorePointer(ignoring: removing, child: widget.child),
-        builder: (context, dx, child) => ClipRRect(
-          borderRadius: BorderRadius.circular(26),
-          child: Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              if (dx > 0)
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: const Color(0xff572d37),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(
-                        width: _reveal,
-                        child: armed
-                            ? _DeleteNotice(progress)
-                            : const Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: EdgeInsets.only(left: 20),
-                                  child: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: Color(0xffffb4ae),
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ),
+        builder: (context, dx, _) => PressFeedback(
+          scale: dx == 0 ? .983 : 1,
+          child: ClipRRect(
+            borderRadius: _alarmRadius,
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                // Let the alarm determine the height, including extra rows
+                // for snooze and mask syncing. No paint beneath its corners.
+                if (dx > 0)
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    width: dx,
+                    child: _DeletePanel(armed: armed, progress: progress),
+                  ),
+                Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: IgnorePointer(
+                    ignoring: dx > 0,
+                    child: widget.builder(dx),
                   ),
                 ),
-              Transform.translate(offset: Offset(dx, 0), child: child),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -173,50 +172,92 @@ class _HoldToDeleteState extends State<_HoldToDelete>
   }
 }
 
-class _DeleteNotice extends StatelessWidget {
-  const _DeleteNotice(this.progress);
+const _alarmRadius = BorderRadius.all(Radius.circular(26));
+
+class _DeletePanel extends StatelessWidget {
+  const _DeletePanel({required this.armed, required this.progress});
+  final bool armed;
   final Animation<double> progress;
 
   @override
   Widget build(BuildContext context) {
-    const tint = Color(0xffffb4ae);
+    const red = Color(0xffffb4ab);
+    const onRed = Color(0xff5e100e);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+    return AnimatedContainer(
+      key: const ValueKey('delete-panel'),
+      duration: motion(context),
+      curve: easing,
+      decoration: BoxDecoration(
+        borderRadius: _alarmRadius,
+        color: armed ? red : const Color(0xff613036),
+      ),
+      alignment: Alignment.center,
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Row(
-          children: [
-            SizedBox.square(
-              dimension: 36,
-              child: AnimatedBuilder(
-                animation: progress,
-                builder: (context, _) => Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CircularProgressIndicator(
-                      value: reduced ? 1 : 1 - progress.value,
-                      strokeWidth: 3,
-                      color: tint,
-                      backgroundColor: const Color(0xff864550),
+        child: AnimatedSwitcher(
+          duration: motion(context),
+          switchInCurve: easing,
+          child: !armed
+              ? const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 30,
+                    color: red,
+                  ),
+                )
+              : Semantics(
+                  liveRegion: true,
+                  label: '按住刪除，放開取消',
+                  excludeSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 10,
                     ),
-                    Text(
-                      '${(3 * (1 - progress.value)).ceil().clamp(1, 3)}',
-                      style: number(19),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedBuilder(
+                          animation: progress,
+                          builder: (context, _) => SizedBox.square(
+                            dimension: 38,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                CircularProgressIndicator(
+                                  value: reduced ? 1 : 1 - progress.value,
+                                  strokeWidth: 3,
+                                  strokeCap: StrokeCap.round,
+                                  color: onRed,
+                                  backgroundColor: const Color(0x295e100e),
+                                ),
+                                Text(
+                                  '${(3 * (1 - progress.value)).ceil().clamp(1, 3)}',
+                                  style: number(
+                                    22,
+                                    weight: FontWeight.w600,
+                                    color: onRed,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '放開取消',
+                          style: type(
+                            14,
+                            weight: FontWeight.w600,
+                            color: onRed,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('按住刪除', style: type(15, weight: FontWeight.w600)),
-                Text('放開取消', style: type(13, color: tint)),
-              ],
-            ),
-          ],
         ),
       ),
     );

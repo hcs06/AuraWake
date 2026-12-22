@@ -575,7 +575,8 @@ class _Alarms extends StatelessWidget {
                           key: ValueKey(a.id),
                           enabled: b.status['ringing'] != a.id,
                           remove: () => b.change(a, remove: true),
-                          child: _AlarmCard(
+                          builder: (offset) => _AlarmCard(
+                            swipeOffset: offset,
                             b: b,
                             alarm: a,
                             edit: () => edit(a),
@@ -612,6 +613,7 @@ class _AlarmCard extends StatelessWidget {
     required this.nextDay,
     required this.connection,
     required this.queued,
+    required this.swipeOffset,
   });
   final AlarmBook b;
   final Alarm alarm;
@@ -619,6 +621,7 @@ class _AlarmCard extends StatelessWidget {
   final String? nextDay;
   final Widget? connection;
   final bool queued;
+  final double swipeOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -633,119 +636,123 @@ class _AlarmCard extends StatelessWidget {
     ].join('＋');
     final enabled = a.on || snooze;
     final duration = motion(context);
-    return PressFeedback(
-      scale: .983,
-      child: AnimatedContainer(
-        duration: duration,
-        curve: easing,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          color: focused
-              ? const Color(0xff333044)
-              : enabled
-              ? panel
-              : const Color(0xff22222c),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          clipBehavior: Clip.antiAlias,
-          borderRadius: BorderRadius.circular(26),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: edit,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 15, 13, 15),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: AnimatedOpacity(
-                          duration: duration,
-                          opacity: enabled ? 1 : .55,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: MotionSwap(
-                                      time,
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          time,
-                                          style: number(
-                                            39,
-                                            weight: FontWeight.w500,
-                                          ),
+    final reveal = (swipeOffset / 72).clamp(0.0, 1.0);
+    return AnimatedContainer(
+      duration: duration,
+      curve: easing,
+      decoration: BoxDecoration(
+        borderRadius: _alarmRadius,
+        color: focused
+            ? const Color(0xff333044)
+            : enabled
+            ? panel
+            : const Color(0xff22222c),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: _alarmRadius,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: edit,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 15, 13, 15),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: AnimatedOpacity(
+                        duration: duration,
+                        opacity: enabled ? 1 : .55,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: MotionSwap(
+                                    time,
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        time,
+                                        style: number(
+                                          39,
+                                          weight: FontWeight.w500,
                                         ),
                                       ),
                                     ),
                                   ),
-                                  if (!snooze)
-                                    MotionSwap(
-                                      nextDay,
-                                      nextDay == null
-                                          ? const SizedBox.shrink()
-                                          : Padding(
-                                              padding: const EdgeInsets.only(
-                                                left: 10,
-                                              ),
-                                              child: Text(
-                                                nextDay!,
-                                                style: type(14, color: accent),
-                                              ),
+                                ),
+                                if (!snooze)
+                                  MotionSwap(
+                                    nextDay,
+                                    nextDay == null
+                                        ? const SizedBox.shrink()
+                                        : Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 10,
                                             ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 5),
-                              Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    repeat,
-                                    style: type(14, color: secondary),
+                                            child: Text(
+                                              nextDay!,
+                                              style: type(14, color: accent),
+                                            ),
+                                          ),
                                   ),
-                                  Text(
-                                    '  ·  $channels',
-                                    style: type(14, color: secondary),
-                                  ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(repeat, style: type(14, color: secondary)),
+                                Text(
+                                  '  ·  $channels',
+                                  style: type(14, color: secondary),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Transform.translate(
+                      offset: Offset(-swipeOffset, 0),
+                      child: Opacity(
+                        opacity: 1 - reveal,
+                        child: Semantics(
+                          label: '啟用 $time',
+                          child: Switch(
+                            value: a.on,
+                            onChanged: (v) async {
+                              HapticFeedback.selectionClick();
+                              final ok = await b.change(
+                                Alarm.from(a.json)..on = v,
+                              );
+                              if (!ok && context.mounted) edit();
+                            },
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Semantics(
-                        label: '啟用 $time',
-                        child: Switch(
-                          value: a.on,
-                          onChanged: (v) async {
-                            HapticFeedback.selectionClick();
-                            final ok = await b.change(
-                              Alarm.from(a.json)..on = v,
-                            );
-                            if (!ok && context.mounted) edit();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              MotionSwap(
-                (snooze, connection != null),
-                !snooze && connection == null
-                    ? const SizedBox.shrink()
-                    : Column(
+            ),
+            MotionSwap(
+              (snooze, connection != null),
+              !snooze && connection == null
+                  ? const SizedBox.shrink()
+                  : Transform.translate(
+                      offset: Offset(-swipeOffset / 2, 0),
+                      child: Column(
                         children: [
-                          const Divider(
+                          Divider(
                             height: 1,
-                            indent: 18,
-                            endIndent: 18,
+                            indent: 18 + swipeOffset / 2,
+                            endIndent: 18 + swipeOffset / 2,
                             color: Color(0x22ffffff),
                           ),
                           if (snooze)
@@ -759,9 +766,9 @@ class _AlarmCard extends StatelessWidget {
                           ?connection,
                         ],
                       ),
-              ),
-            ],
-          ),
+                    ),
+            ),
+          ],
         ),
       ),
     );
