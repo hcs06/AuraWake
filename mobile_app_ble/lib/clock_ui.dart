@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -15,6 +16,7 @@ import 'wake_sheet.dart';
 
 part 'expressive.dart';
 part 'clock_editor.dart';
+part 'alarm_list.dart';
 part 'clock_settings.dart';
 
 class ClockHome extends StatefulWidget {
@@ -409,19 +411,13 @@ class _Alarms extends StatelessWidget {
       label: Text(message, textAlign: TextAlign.center),
     );
     final needsSync =
-        wait != null &&
-        (!c.linked || !b.clockReady || !b.matches);
+        wait != null && (!c.linked || !b.clockReady || !b.matches);
     final empty = rows.isEmpty;
-    return _page([
-      if (rows.where((a) => a.on && a.mask).length > 1)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            '${!c.linked ? "連線後確認眼罩排程" : b.multi ? "眼罩最多儲存最近 3 組，目前 ${c.state.slots.length} 組" : "此韌體只支援最近 1 組"}，後續需連線同步。\n${b.syncStatus ?? ""}',
-            style: type(14),
-          ),
-        ),
-      Row(
+    final queued = b.targets.toSet();
+    final pending = queued.difference(b.deviceTargets.toSet());
+    final header = Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 6),
+      child: Row(
         children: [
           const SunriseMark(width: 26),
           const SizedBox(width: 10),
@@ -439,133 +435,172 @@ class _Alarms extends StatelessWidget {
           ),
         ],
       ),
-      if (c.online && c.state.wakeBrightness != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: LightSlider(
-            title: '日出亮度 · 所有鬧鐘',
-            icon: Icons.wb_twilight_rounded,
-            value: c.state.wakeBrightness!,
-            low: C3Contract.minBrightness,
-            high: C3Contract.wakeMaxBrightness,
-            commit: c.setWakeBrightness,
-            enabled: !c.busy,
-            preview: (_) {},
-            hue: peach,
-          ),
-        )
-      else if (!c.online)
-        connect('連接眼罩設定日出亮度')
-      else
-        Text('更新眼罩韌體後可預設日出亮度', style: type(14)),
-      MotionSwap(
-        permission,
-        permission
-            ? ActionRow(
-                Icons.notifications_none_rounded,
-                '開啟鬧鐘權限',
-                onTap: () => b.call('authorize', {
-                  'id': b.status['notifications'] == true
-                      ? 'exact'
-                      : 'notifications',
-                }),
-              )
-            : const SizedBox.shrink(),
-      ),
-      MotionSwap(
-        maskRow == null && needsSync ? wait : null,
-        needsSync && maskRow == null ? connect(wait) : const SizedBox.shrink(),
-      ),
-      MotionSwap(
-        empty,
-        empty
-            ? Column(
-                children: [
-                  SizedBox(
-                    height: (MediaQuery.sizeOf(context).height * .19).clamp(
-                      46,
-                      195,
-                    ),
-                  ),
-                  const Horizon(daylight: true),
-                  const SizedBox(height: 32),
-                  PressFeedback(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(160, 54),
-                        textStyle: type(17),
+    );
+    final summaryPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (c.online && c.state.wakeBrightness != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: LightSlider(
+              title: '日出亮度 · 所有鬧鐘',
+              icon: Icons.wb_twilight_rounded,
+              value: c.state.wakeBrightness!,
+              low: C3Contract.minBrightness,
+              high: C3Contract.wakeMaxBrightness,
+              commit: c.setWakeBrightness,
+              enabled: !c.busy,
+              preview: (_) {},
+              hue: peach,
+            ),
+          )
+        else if (!c.online)
+          connect('連接眼罩設定日出亮度')
+        else
+          Text('更新眼罩韌體後可預設日出亮度', style: type(14)),
+        MotionSwap(
+          permission,
+          permission
+              ? ActionRow(
+                  Icons.notifications_none_rounded,
+                  '開啟鬧鐘權限',
+                  onTap: () => b.call('authorize', {
+                    'id': b.status['notifications'] == true
+                        ? 'exact'
+                        : 'notifications',
+                  }),
+                )
+              : const SizedBox.shrink(),
+        ),
+        MotionSwap(
+          maskRow == null && needsSync ? wait : null,
+          needsSync && maskRow == null
+              ? connect(wait)
+              : const SizedBox.shrink(),
+        ),
+        MotionSwap(
+          empty,
+          empty
+              ? Column(
+                  children: [
+                    SizedBox(
+                      height: (MediaQuery.sizeOf(context).height * .19).clamp(
+                        46,
+                        195,
                       ),
-                      onPressed: () => edit(),
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('新增鬧鐘'),
                     ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: MediaQuery.sizeOf(context).height < 720 ? 12 : 26,
-                  ),
-                  Center(
-                    child: SizedBox(
-                      width: 215,
-                      height: 57,
-                      child: FittedBox(
-                        child: SizedBox(
-                          width: 360,
-                          child: Horizon(daylight: next != null),
+                    const Horizon(daylight: true),
+                    const SizedBox(height: 32),
+                    PressFeedback(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(160, 54),
+                          textStyle: type(17),
                         ),
+                        onPressed: () => edit(),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('新增鬧鐘'),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 13),
-                  MotionSwap(
-                    summary,
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        summary,
-                        style: type(
-                          29,
-                          weight: FontWeight.w600,
-                          color: next == null ? secondary : ink,
-                        ),
-                      ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: MediaQuery.sizeOf(context).height < 720 ? 12 : 26,
                     ),
-                  ),
-                  SizedBox(
-                    height: MediaQuery.sizeOf(context).height < 720 ? 22 : 34,
-                  ),
-                  MotionSwap(
-                    rows.map((a) => a.id).join('/'),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final a in rows)
-                          Padding(
-                            key: ValueKey(a.id),
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _AlarmCard(
-                              b: b,
-                              alarm: a,
-                              edit: () => edit(a),
-                              nextDay: next == a ? day : null,
-                              connection: needsSync && maskRow == a
-                                  ? connect(wait)
-                                  : null,
-                            ),
+                    Center(
+                      child: SizedBox(
+                        width: 215,
+                        height: 57,
+                        child: FittedBox(
+                          child: SizedBox(
+                            width: 360,
+                            child: Horizon(daylight: next != null),
                           ),
-                      ],
+                        ),
+                      ),
                     ),
-                    alignment: Alignment.topCenter,
+                    const SizedBox(height: 13),
+                    MotionSwap(
+                      summary,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          summary,
+                          style: type(
+                            29,
+                            weight: FontWeight.w600,
+                            color: next == null ? secondary : ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      height: MediaQuery.sizeOf(context).height < 720 ? 22 : 34,
+                    ),
+                    if (pending.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Text(
+                          c.linked
+                              ? '另有 ${pending.length} 個眼罩時段排隊中，保持連線即可依序補上。'
+                              : '手機已儲存全部鬧鐘，請連線確認眼罩排程。',
+                          style: type(14, color: secondary),
+                        ),
+                      ),
+                  ],
+                ),
+          alignment: Alignment.topCenter,
+        ),
+      ],
+    );
+    return SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 570),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 82),
+            child: Column(
+              children: [
+                header,
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(child: summaryPanel),
+                      _AlarmList(
+                        rows: rows,
+                        builder: (a) => _HoldToDelete(
+                          key: ValueKey(a.id),
+                          enabled: b.status['ringing'] != a.id,
+                          remove: () => b.change(a, remove: true),
+                          child: _AlarmCard(
+                            b: b,
+                            alarm: a,
+                            edit: () => edit(a),
+                            nextDay: next == a ? day : null,
+                            queued:
+                                a.on &&
+                                a.mask &&
+                                pending.contains(a.at ~/ 1000) &&
+                                !b.maskReady(a),
+                            connection: needsSync && maskRow == a
+                                ? connect(wait)
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                    ],
                   ),
-                ],
-              ),
-        alignment: Alignment.topCenter,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-    ]);
+    );
   }
 }
 
@@ -576,12 +611,14 @@ class _AlarmCard extends StatelessWidget {
     required this.edit,
     required this.nextDay,
     required this.connection,
+    required this.queued,
   });
   final AlarmBook b;
   final Alarm alarm;
   final VoidCallback edit;
   final String? nextDay;
   final Widget? connection;
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -590,7 +627,10 @@ class _AlarmCard extends StatelessWidget {
     final focused = nextDay != null;
     final repeat = a.repeat;
     final time = b.format(a.time);
-    final channels = [if (a.music) '音樂', if (a.mask) '眼罩'].join('＋');
+    final channels = [
+      if (a.music) '音樂',
+      if (a.mask) queued ? '眼罩待排入' : '眼罩',
+    ].join('＋');
     final enabled = a.on || snooze;
     final duration = motion(context);
     return PressFeedback(

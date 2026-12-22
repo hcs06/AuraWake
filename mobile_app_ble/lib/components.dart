@@ -87,7 +87,7 @@ class _PressFeedbackState extends State<PressFeedback>
   int? pointer;
 
   void release(PointerEvent event) {
-    if (pointer != event.pointer) return;
+    if (!mounted || pointer != event.pointer) return;
     pointer = null;
     if (!press.isAnimating || event is PointerCancelEvent) press.reverse();
   }

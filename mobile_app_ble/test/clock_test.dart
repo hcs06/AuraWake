@@ -31,7 +31,20 @@ class TestMask extends Control {
   @override
   Future<bool> cancel() async {
     commands.add('H:0');
-    state = state.copy(alarm:0, running:false);
+    state = state.copy(alarm: 0, running: false);
+    return true;
+  }
+
+  @override
+  Future<bool> scheduleQueue(List<int> times) async {
+    commands.add(queueCommand(times));
+    state = MaskState(
+      alarm: times.first,
+      queued: [...times.skip(1), ...List.filled(3 - times.length, 0)],
+      clock: epoch(now()),
+      synced: true,
+      zone: now().timeZoneOffset.inMinutes,
+    );
     return true;
   }
 
@@ -106,6 +119,187 @@ void main() {
     await t.tap(f);
     await t.pumpAndSettle();
   }
+
+  void populate(int count, {bool mask = false}) {
+    data['alarms'] = {
+      for (var i = 0; i < count; i++)
+        'a$i': {
+          ...Alarm('a$i', hour: 7 + i ~/ 60, minute: i % 60, mask: mask).json,
+          'at': now.add(Duration(hours: 9, minutes: i)).millisecondsSinceEpoch,
+        },
+    };
+  }
+
+  Future<TestGesture> swipe(WidgetTester t, String time, double dx) async {
+    final gesture = await t.startGesture(t.getCenter(find.text(time)));
+    await gesture.moveBy(Offset(dx, 0));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 210));
+    return gesture;
+  }
+
+  testWidgets('refills the third offline slot on a mask advance notification', (
+    t,
+  ) async {
+    final times = [for (int i = 0; i < 6; i++) epoch(now) + 600 + i * 3600];
+    data['alarms'] = {
+      for (int i = 0; i < times.length; i++)
+        'm$i': {
+          ...Alarm('m$i', hour: i, mask: true, music: false).json,
+          'at': times[i] * 1000,
+        },
+    };
+    final c = TestMask(now)..state = const MaskState(queued: [0, 0]);
+    final book = AlarmBook(c)..start();
+    await t.pumpAndSettle();
+    expect(c.state.slots, times.take(3).toList());
+    c.setAuto(c.autoLink);
+    await t.pumpAndSettle();
+    c.state = MaskState(
+      alarm: times[1],
+      queued: [times[2], 0],
+      clock: epoch(now),
+      synced: true,
+      zone: now.timeZoneOffset.inMinutes,
+    );
+    c.setAuto(c.autoLink);
+    await t.pumpAndSettle();
+    expect(c.state.slots, times.sublist(1, 4));
+    expect(book.alarms, hasLength(6));
+    book.dispose();
+    c.dispose();
+  });
+
+  testWidgets('unarmed drags and switch interaction never remove an alarm', (
+    t,
+  ) async {
+    populate(1);
+    await open(t, 390);
+    final gesture = await swipe(t, '07:00', 50);
+    await t.pump(const Duration(seconds: 4));
+    await gesture.up();
+    await t.pumpAndSettle();
+    await t.drag(find.byType(Switch).first, const Offset(-40, 0));
+    await t.pumpAndSettle();
+    final toggle = await t.startGesture(t.getCenter(find.byType(Switch).first));
+    await toggle.moveBy(const Offset(86, 0));
+    await t.pump(const Duration(seconds: 4));
+    await toggle.up();
+    await t.pumpAndSettle();
+    expect(data['alarms'], hasLength(1));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('right drag deletes only the held alarm after three seconds', (
+    t,
+  ) async {
+    populate(8);
+    await open(t, 390);
+    final gesture = await swipe(t, '07:01', 105);
+    expect(find.text('放開取消'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 2789));
+    expect(data['alarms'], hasLength(8));
+    await t.pump(const Duration(milliseconds: 1));
+    await t.pumpAndSettle();
+    expect(data['alarms'], hasLength(7));
+    expect(data['alarms']['a1'], isNull);
+    expect(find.text('07:01'), findsNothing);
+    await gesture.up();
+    await t.pumpAndSettle();
+    expect(data['alarms'], hasLength(7));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'release, drag back, swipe left and pointer cancellation never delete',
+    (t) async {
+      populate(2);
+      await open(t, 320);
+      var gesture = await swipe(t, '07:00', 90);
+      await t.pump(const Duration(milliseconds: 2789));
+      await gesture.up();
+      await t.pumpAndSettle();
+      gesture = await swipe(t, '07:00', 90);
+      await gesture.moveBy(const Offset(-72, 0));
+      await t.pump(const Duration(seconds: 4));
+      await gesture.up();
+      await t.pumpAndSettle();
+      gesture = await swipe(t, '07:00', -45);
+      await t.pump(const Duration(seconds: 4));
+      await gesture.up();
+      await t.pumpAndSettle();
+      gesture = await swipe(t, '07:00', 100);
+      await gesture.cancel();
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 4));
+      expect(data['alarms'], hasLength(2));
+      expect(find.text('按住刪除'), findsNothing);
+      await tap(t, find.text('07:00'));
+      expect(find.text('編輯鬧鐘'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('leaving alarms cancels a hold even with animations disabled', (
+    t,
+  ) async {
+    populate(1);
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await open(t, 390);
+    final gesture = await swipe(t, '07:00', 112);
+    await t.pump(const Duration(seconds: 1));
+    expect(data['alarms'], hasLength(1));
+    await t.tap(find.bySemanticsLabel('眼罩'), pointer: 88);
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 4));
+    await gesture.up();
+    expect(data['alarms'], hasLength(1));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'scrolling a long list keeps add available and cannot remove an alarm',
+    (t) async {
+      populate(80);
+      await open(t, 390);
+      expect(find.byType(Switch).evaluate().length, lessThan(80));
+      await t.scrollUntilVisible(
+        find.text('08:19'),
+        390,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('08:19'), findsOneWidget);
+      expect(data['alarms'], hasLength(80));
+      await tap(t, find.byTooltip('新增鬧鐘'));
+      expect(find.text('儲存鬧鐘'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  test(
+    'the phone keeps every time and refills the next free mask slot',
+    () async {
+      populate(6, mask: true);
+      final c = TestMask(now)..state = const MaskState(queued: [0, 0]);
+      final b = AlarmBook(c);
+      await b.call('read');
+      final all = b.targets;
+      expect(all, hasLength(6));
+      await b.sync();
+      expect(c.state.slots, all.take(3).toList());
+      expect(b.matches, isTrue);
+      await b.change(b.alarms.first, remove: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(b.alarms, hasLength(5));
+      expect(c.state.slots, all.sublist(1, 4));
+      expect(b.targets, all.skip(1).toList());
+      b.dispose();
+      c.dispose();
+    },
+  );
 
   testWidgets(
     'countdown and stable alarm cards include the next alarm exactly once',
@@ -304,7 +498,10 @@ void main() {
       );
       await tap(t, find.byTooltip('試聽'));
       await t.drag(
-        find.descendant(of: find.byType(BottomSheet), matching: find.byType(Slider)),
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Slider),
+        ),
         const Offset(-24, 0),
       );
       await t.pumpAndSettle();
@@ -512,14 +709,18 @@ void main() {
   );
   test('offline removal precedes clock sync after C3 reboot', () async {
     final c = TestMask(now);
-    final target = epoch(now)+180;
-    c.state = MaskState(alarm:target,queued:const [0,0], sleep:const [1,0,0,0,0,0,0,0]);
+    final target = epoch(now) + 180;
+    c.state = MaskState(
+      alarm: target,
+      queued: const [0, 0],
+      sleep: const [1, 0, 0, 0, 0, 0, 0, 0],
+    );
     final b = AlarmBook(c)
       ..loaded = true
-      ..settings = {'device':'C3','lastMask':target};
+      ..settings = {'device': 'C3', 'lastMask': target};
     await b.sync();
-    expect(c.commands,['H:0','T']);
-    expect(c.state.slots,isEmpty);
+    expect(c.commands, ['H:0', 'T']);
+    expect(c.state.slots, isEmpty);
     b.dispose();
     c.dispose();
   });
@@ -540,9 +741,11 @@ void main() {
     final b = AlarmBook(c);
     var attempt = 0;
     messenger.setMockMethodCallHandler(AlarmBook.channel, (call) async {
-      if (++attempt == 1) throw PlatformException(code:'import',message:'找不到音軌');
+      if (++attempt == 1) {
+        throw PlatformException(code: 'import', message: '找不到音軌');
+      }
       if (attempt == 2) return null;
-      data['tracks']['new'] = {'name':'音樂.mp4','ms':0};
+      data['tracks']['new'] = {'name': '音樂.mp4', 'ms': 0};
       data['importedId'] = 'new';
       return jsonEncode(data);
     });
