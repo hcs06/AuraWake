@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
@@ -241,75 +242,262 @@ class ActionRow extends StatelessWidget {
   );
 }
 
+/// The selection indicator slides as one piece between the two light modes.
 class EffectChoice extends StatelessWidget {
   const EffectChoice({
     super.key,
     required this.breathing,
-    this.inline = false,
     required this.onChange,
+    required this.hue,
   });
-  final bool breathing, inline;
+  final bool breathing;
+  final Color hue;
   final ValueChanged<bool>? onChange;
+
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(4),
-    decoration: BoxDecoration(
+  Widget build(BuildContext context) {
+    final duration = motion(context);
+    return Material(
       color: panel,
-      borderRadius: BorderRadius.circular(22),
-    ),
-    child: Row(
-      children: [
-        for (final value in [false, true])
-          Expanded(
-            child: Semantics(
-              selected: breathing == value,
-              child: AnimatedContainer(
-                duration: motion(context),
+      shape: const StadiumBorder(),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: AnimatedAlign(
+                alignment: breathing
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                duration: duration,
                 curve: easing,
-                decoration: BoxDecoration(
-                  color: value == breathing ? accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: onChange == null ? null : () => onChange!(value),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (!inline) ...[
-                            Icon(
-                              value
-                                  ? CupertinoIcons.waveform
-                                  : CupertinoIcons.lightbulb,
-                              size: 20,
-                              color: value == breathing ? base : secondary,
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          Flexible(
-                            child: Text(
-                              value ? '呼吸' : '恆亮',
-                              style: type(
-                                16,
-                                color: value == breathing ? base : secondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                child: FractionallySizedBox(
+                  widthFactor: .5,
+                  heightFactor: 1,
+                  child: AnimatedContainer(
+                    duration: duration,
+                    curve: easing,
+                    decoration: ShapeDecoration(
+                      color: hue,
+                      shape: const StadiumBorder(),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-      ],
-    ),
-  );
+          Row(
+            children: [
+              for (final breathe in [false, true])
+                Expanded(
+                  child: Semantics(
+                    selected: breathing == breathe,
+                    button: true,
+                    child: PressFeedback(
+                      child: InkWell(
+                        customBorder: const StadiumBorder(),
+                        onTap: onChange == null
+                            ? null
+                            : () {
+                                if (breathing != breathe) onChange!(breathe);
+                              },
+                        child: SizedBox(
+                          height: 50,
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: TweenAnimationBuilder<Color?>(
+                                duration: duration,
+                                curve: easing,
+                                tween: ColorTween(
+                                  end: breathing == breathe
+                                      ? nightInk
+                                      : secondary,
+                                ),
+                                builder: (context, color, _) => Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      breathe
+                                          ? Icons.waves_rounded
+                                          : Icons.light_mode_rounded,
+                                      size: 17,
+                                      color: color,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      breathe ? '呼吸' : '恆亮',
+                                      style: type(
+                                        15,
+                                        color: color!,
+                                        weight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Each miniature curve covers the same interval so spacing conveys speed.
+class BreathPeriods extends StatelessWidget {
+  const BreathPeriods({
+    super.key,
+    required this.period,
+    required this.hue,
+    required this.onChange,
+  });
+  final Color hue;
+  final int period;
+  final ValueChanged<int>? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    if (period == 4) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Text(
+          '呼吸週期固定為 4 秒，更新眼罩韌體後可調整。',
+          style: type(14, color: secondary),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: '呼吸週期',
+        child: Row(
+          children: [
+            for (final n in [6, 10, 15]) ...[
+              if (n != 6) const SizedBox(width: 9),
+              Expanded(child: _button(context, n)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _button(BuildContext context, int n) {
+    final active = period == n;
+    final duration = motion(context);
+    return Semantics(
+      button: true,
+      selected: active,
+      child: PressFeedback(
+        child: Material(
+          clipBehavior: Clip.antiAlias,
+          animationDuration: duration,
+          color: active
+              ? Color.alphaBlend(hue.withValues(alpha: .19), panel)
+              : panel,
+          borderRadius: BorderRadius.circular(active ? 26 : 18),
+          child: InkWell(
+            onTap: onChange == null
+                ? null
+                : () {
+                    if (!active) onChange!(n);
+                  },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+              child: TweenAnimationBuilder<Color?>(
+                duration: duration,
+                curve: easing,
+                tween: ColorTween(end: active ? hue : secondary),
+                builder: (context, color, _) => Column(
+                  children: [
+                    ExcludeSemantics(
+                      child: CustomPaint(
+                        size: const Size(58, 16),
+                        painter: _BreathWave(n, color!),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          resizeWithMotion(
+                            context,
+                            child: active
+                                ? Padding(
+                                    padding: const EdgeInsets.only(right: 4),
+                                    child: Icon(
+                                      Icons.check_rounded,
+                                      size: 16,
+                                      color: color,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                          Text(
+                            '$n 秒',
+                            style: type(
+                              15,
+                              color: color,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BreathWave extends CustomPainter {
+  const _BreathWave(this.period, this.color);
+  final int period;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    for (int i = 0; i <= 72; i++) {
+      final x = i / 72;
+      final y =
+          size.height *
+          (.5 - .38 * math.cos((x - .5) * 2 * math.pi * 15 / period));
+      if (i == 0) {
+        path.moveTo(0, y);
+      } else {
+        path.lineTo(x * size.width, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.25,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BreathWave old) =>
+      period != old.period || color != old.color;
 }
 
 class TimeSeparator extends StatelessWidget {
@@ -557,7 +745,9 @@ class _LightSliderState extends State<LightSlider> {
                           divisions: (widget.high - widget.low) ~/ widget.step,
                           semanticFormatterCallback: (v) => '${v.round()}$unit',
                           onChanged: interactive ? change : null,
-                          onChangeEnd: interactive ? (v) => change(v, end:true) : null,
+                          onChangeEnd: interactive
+                              ? (v) => change(v, end: true)
+                              : null,
                         ),
                       ),
                     ),

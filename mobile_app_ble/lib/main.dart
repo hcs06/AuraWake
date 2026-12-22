@@ -568,7 +568,7 @@ class LampControls extends StatelessWidget {
                   LayoutBuilder(
                     builder: (context, b) {
                       final stacked =
-                          b.maxWidth < 312 ||
+                          b.maxWidth < 334 ||
                           MediaQuery.textScalerOf(context).scale(16) > 20;
                       final colors = Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -608,9 +608,8 @@ class LampControls extends StatelessWidget {
                         ],
                       );
                       final effects = EffectChoice(
-                        breathing: s.breath,
+                        breathing: s.breath, hue: hue,
                         onChange: ready ? c.breath : null,
-                        inline: !stacked,
                       );
                       if (stacked) {
                         return Column(children: [colors, space, effects]);
@@ -618,12 +617,9 @@ class LampControls extends StatelessWidget {
                       return Row(
                         children: [
                           Expanded(child: colors),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           SizedBox(
-                            width: (b.maxWidth * .38).clamp(
-                              110.0,
-                              b.maxWidth - 202,
-                            ),
+                            width: (b.maxWidth - 200).clamp(134.0, 200.0),
                             child: effects,
                           ),
                         ],
@@ -633,31 +629,9 @@ class LampControls extends StatelessWidget {
                   MotionSwap(
                     s.breath,
                     s.breath
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 10),
-                              Text(
-                                '呼吸週期  ·  ${s.period} 秒  ·  ${(1 / s.period).toStringAsFixed(3)} Hz',
-                                style: type(16),
-                              ),
-                              if (s.period == 4)
-                                const Text('目前眼罩固定 4 秒，更新 C3 韌體後即可調整')
-                              else
-                                Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    for (final n in [6, 10, 15])
-                                      ChoiceChip(
-                                        label: Text('$n 秒'),
-                                        selected: s.period == n,
-                                        onSelected: ready
-                                            ? (_) => c.setPeriod(n)
-                                            : null,
-                                      ),
-                                  ],
-                                ),
-                            ],
+                        ? BreathPeriods(
+                            period: s.period, hue: hue,
+                            onChange: ready ? c.setPeriod : null,
                           )
                         : const SizedBox.shrink(),
                     alignment: Alignment.topCenter,

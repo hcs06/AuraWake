@@ -303,7 +303,10 @@ void main() {
         TextOverflow.ellipsis,
       );
       await tap(t, find.byTooltip('試聽'));
-      await t.drag(find.byType(Slider), const Offset(-24, 0));
+      await t.drag(
+        find.descendant(of: find.byType(BottomSheet), matching: find.byType(Slider)),
+        const Offset(-24, 0),
+      );
       await t.pumpAndSettle();
       expect(data['previewVolume'], lessThan(70));
       await tap(t, find.byTooltip('停止試聽'));
