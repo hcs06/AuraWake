@@ -19,7 +19,8 @@ class _HoldToDelete extends StatefulWidget {
 
 class _HoldToDeleteState extends State<_HoldToDelete>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _hold = Duration(seconds: 3);
+  static const _hold = Duration(milliseconds: 1500);
+  static const _gap = 6.0;
   static const _threshold = 72.0;
   late final progress = AnimationController(
     vsync: this,
@@ -88,14 +89,14 @@ class _HoldToDeleteState extends State<_HoldToDelete>
       // Keep tracking the finger past the square limit so a slight
       // reversal at full extension does not cancel the countdown.
       travel = (travel + dx).clamp(0.0, double.infinity);
-      drag = travel.clamp(0.0, context.size!.height);
+      drag = travel.clamp(0.0, context.size!.height + _gap);
       if (drag < _threshold) {
         deadline?.cancel();
         deadline = null;
         progress.stop();
       } else if (deadline == null) {
         HapticFeedback.selectionClick();
-        // Accessibility settings must never shorten the three-second hold.
+        // Accessibility settings must never shorten the hold.
         deadline = Timer(_hold, _finish);
         progress.forward(from: 0);
       }
@@ -148,12 +149,12 @@ class _HoldToDeleteState extends State<_HoldToDelete>
               children: [
                 // Let the alarm determine the height, including extra rows
                 // for snooze and mask syncing. No paint beneath its corners.
-                if (dx > 0)
+                if (dx > _gap)
                   Positioned(
                     top: 0,
                     bottom: 0,
                     left: 0,
-                    width: dx,
+                    width: dx - _gap,
                     child: _DeletePanel(armed: armed, progress: progress),
                   ),
                 Transform.translate(
@@ -181,83 +182,62 @@ class _DeletePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const red = Color(0xffffb4ab);
-    const onRed = Color(0xff5e100e);
+    const coral = Color(0xffffa89e);
     final reduced = MediaQuery.disableAnimationsOf(context);
+    final duration = motion(context);
     return AnimatedContainer(
       key: const ValueKey('delete-panel'),
-      duration: motion(context),
+      duration: duration,
       curve: easing,
       decoration: BoxDecoration(
         borderRadius: _alarmRadius,
-        color: armed ? red : const Color(0xff613036),
+        color: armed ? const Color(0xff532b35) : const Color(0xff3b272f),
       ),
       alignment: Alignment.center,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: AnimatedSwitcher(
-          duration: motion(context),
-          switchInCurve: easing,
-          child: !armed
-              ? const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 30,
-                    color: red,
-                  ),
-                )
-              : Semantics(
-                  liveRegion: true,
-                  label: '按住刪除，放開取消',
-                  excludeSemantics: true,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 10,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedBuilder(
-                          animation: progress,
-                          builder: (context, _) => SizedBox.square(
-                            dimension: 38,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                CircularProgressIndicator(
-                                  value: reduced ? 1 : 1 - progress.value,
-                                  strokeWidth: 3,
-                                  strokeCap: StrokeCap.round,
-                                  color: onRed,
-                                  backgroundColor: const Color(0x295e100e),
-                                ),
-                                Text(
-                                  '${(3 * (1 - progress.value)).ceil().clamp(1, 3)}',
-                                  style: number(
-                                    22,
-                                    weight: FontWeight.w600,
-                                    color: onRed,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '放開取消',
-                          style: type(
-                            14,
-                            weight: FontWeight.w600,
-                            color: onRed,
-                          ),
-                        ),
-                      ],
+      child: Semantics(
+        container: true,
+        liveRegion: armed,
+        label: armed ? '按住 1.5 秒刪除，放開取消' : '右滑刪除',
+        excludeSemantics: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox.square(
+            dimension: 58,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                AnimatedOpacity(
+                  duration: duration,
+                  opacity: armed ? 1 : 0,
+                  child: SizedBox.square(
+                    dimension: 50,
+                    child: AnimatedBuilder(
+                      animation: progress,
+                      builder: (_, _) => CircularProgressIndicator(
+                        value: reduced
+                            ? (progress.value * 3).floor() / 3
+                            : progress.value,
+                        strokeCap: StrokeCap.round,
+                        strokeWidth: 3.5,
+                        color: coral,
+                        backgroundColor: const Color(0x40ffa89e),
+                      ),
                     ),
                   ),
                 ),
+                AnimatedScale(
+                  duration: duration,
+                  curve: easing,
+                  scale: armed ? .88 : 1,
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    size: 32,
+                    color: coral,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

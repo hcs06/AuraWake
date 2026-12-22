@@ -211,22 +211,22 @@ void main() {
         expect(rect.top, closeTo(moved.top, .01));
         expect(rect.bottom, closeTo(moved.bottom, .01));
         expect(rect.width, closeTo(distance, .01));
-        expect(rect.right, closeTo(moved.left, .01));
+        expect(rect.right + 6, closeTo(moved.left, .01));
         final paint =
             t.widget<AnimatedContainer>(panel).decoration as BoxDecoration;
         expect(paint.borderRadius, shape);
       }
 
-      verify(46);
+      verify(40);
       await g.moveBy(const Offset(38, 0));
       await t.pump();
-      verify(84);
+      verify(78);
       await g.moveBy(const Offset(74, 0));
       await t.pump();
       verify(card.height);
       await g.moveBy(const Offset(-47, 0));
       await t.pump();
-      verify(111);
+      verify(105);
       await g.up();
       await t.pumpAndSettle();
       expect(panel, findsNothing);
@@ -248,27 +248,37 @@ void main() {
       final gesture = await swipe(t, '07:01', 210);
       final panel = find.byKey(const ValueKey('delete-panel'));
       expect(t.getSize(panel), Size.square(card.height));
-      expect(t.getRect(row).left, closeTo(card.left + card.height, .01));
+      expect(t.getRect(row).left, closeTo(card.left + card.height + 6, .01));
       await gesture.moveBy(const Offset(-70, 0));
       await t.pump();
       expect(t.getSize(panel), Size.square(card.height));
       await gesture.moveBy(const Offset(-90, 0));
       await t.pump();
-      expect(t.getSize(panel).width, closeTo(50, .01));
+      expect(t.getSize(panel).width, closeTo(44, .01));
       await gesture.up();
       await t.pumpAndSettle();
       expect(data['alarms'], hasLength(2));
       await t.pumpWidget(const SizedBox());
     },
   );
-  testWidgets('right drag deletes only the held alarm after three seconds', (
+  testWidgets('right drag deletes only the held alarm after 1.5 seconds', (
     t,
   ) async {
     populate(8);
     await open(t, 390);
     final gesture = await swipe(t, '07:01', 105);
-    expect(find.text('放開取消'), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 2789));
+    expect(find.bySemanticsLabel('按住 1.5 秒刪除，放開取消'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 540));
+    expect(
+      t
+          .widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator),
+          )
+          .value,
+      closeTo(.5, .01),
+    );
+    await t.pump(const Duration(milliseconds: 749));
     expect(data['alarms'], hasLength(8));
     await t.pump(const Duration(milliseconds: 1));
     await t.pumpAndSettle();
@@ -287,7 +297,7 @@ void main() {
       populate(2);
       await open(t, 320);
       var gesture = await swipe(t, '07:00', 90);
-      await t.pump(const Duration(milliseconds: 2789));
+      await t.pump(const Duration(milliseconds: 1289));
       await gesture.up();
       await t.pumpAndSettle();
       gesture = await swipe(t, '07:00', 90);
@@ -304,7 +314,7 @@ void main() {
       await t.pumpAndSettle();
       await t.pump(const Duration(seconds: 4));
       expect(data['alarms'], hasLength(2));
-      expect(find.text('按住刪除'), findsNothing);
+      expect(find.byKey(const ValueKey('delete-panel')), findsNothing);
       await tap(t, find.text('07:00'));
       expect(find.text('編輯鬧鐘'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
