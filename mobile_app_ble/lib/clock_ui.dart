@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'alarm_book.dart';
 import 'art.dart';
 import 'horizon.dart';
+import 'sunrise_dial.dart';
 import 'components.dart';
 import 'controller.dart';
 import 'devices.dart';
@@ -436,27 +437,20 @@ class _Alarms extends StatelessWidget {
         ],
       ),
     );
+    final brightness = c.online ? c.state.wakeBrightness : null;
+    final dial = brightness == null
+        ? null
+        : SunriseDial(
+            value: brightness,
+            enabled: !c.busy,
+            commit: c.setWakeBrightness,
+          );
     final summaryPanel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (c.online && c.state.wakeBrightness != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: LightSlider(
-              title: '日出亮度 · 所有鬧鐘',
-              icon: Icons.wb_twilight_rounded,
-              value: c.state.wakeBrightness!,
-              low: C3Contract.minBrightness,
-              high: C3Contract.wakeMaxBrightness,
-              commit: c.setWakeBrightness,
-              enabled: !c.busy,
-              preview: (_) {},
-              hue: peach,
-            ),
-          )
-        else if (!c.online)
+        if (!c.online)
           connect('連接眼罩設定日出亮度')
-        else
+        else if (brightness == null)
           Text('更新眼罩韌體後可預設日出亮度', style: type(14)),
         MotionSwap(
           permission,
@@ -484,12 +478,12 @@ class _Alarms extends StatelessWidget {
               ? Column(
                   children: [
                     SizedBox(
-                      height: (MediaQuery.sizeOf(context).height * .19).clamp(
-                        46,
-                        195,
-                      ),
+                      height:
+                          (MediaQuery.sizeOf(context).height *
+                                  (dial == null ? .19 : .115))
+                              .clamp(46, 195),
                     ),
-                    const Horizon(daylight: true),
+                    dial ?? const Horizon(daylight: true),
                     const SizedBox(height: 32),
                     PressFeedback(
                       child: FilledButton.icon(
@@ -510,19 +504,21 @@ class _Alarms extends StatelessWidget {
                     SizedBox(
                       height: MediaQuery.sizeOf(context).height < 720 ? 12 : 26,
                     ),
-                    Center(
-                      child: SizedBox(
-                        width: 215,
-                        height: 57,
-                        child: FittedBox(
-                          child: SizedBox(
-                            width: 360,
-                            child: Horizon(daylight: next != null),
+                    if (dial == null) ...[
+                      Center(
+                        child: SizedBox(
+                          width: 215,
+                          height: 57,
+                          child: FittedBox(
+                            child: SizedBox(
+                              width: 360,
+                              child: Horizon(daylight: next != null),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 13),
+                      const SizedBox(height: 13),
+                    ],
                     MotionSwap(
                       summary,
                       FittedBox(
@@ -537,8 +533,9 @@ class _Alarms extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (dial != null) ...[const SizedBox(height: 10), dial],
                     SizedBox(
-                      height: MediaQuery.sizeOf(context).height < 720 ? 22 : 34,
+                      height: MediaQuery.sizeOf(context).height < 720 ? 16 : 24,
                     ),
                     if (pending.isNotEmpty)
                       Padding(
