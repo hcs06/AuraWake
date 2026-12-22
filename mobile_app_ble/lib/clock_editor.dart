@@ -196,10 +196,12 @@ Future<String?> _choose(
         ),
         space,
         MainButton(
-          b.importing ? '正在匯入…' : '匯入 MP3',
+          b.importing ? '正在匯入…' : '匯入 MP3 / MP4',
           b.importing ? null : b.importMusic,
           icon: Icons.add_rounded,
         ),
+        if (b.importNote != null)
+          Text(b.importNote!, style: type(15, color: accent)),
       ]),
     ),
   );
@@ -302,8 +304,8 @@ class _EditorState extends State<_Editor> {
   }
 
   Widget _alarmTiles(BuildContext context) {
-    final start = a.time.subtract(C3Contract.lead);
-    final prefix = a.hour == 0 && a.minute < 20 ? '前一天 ' : '';
+    final start = a.time.subtract(b.lead);
+    final prefix = a.hour == 0 && a.minute < b.lead.inMinutes ? '前一天 ' : '';
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final scale = MediaQuery.textScalerOf(ctx).scale(16) / 16;
@@ -341,7 +343,10 @@ class _EditorState extends State<_Editor> {
                 actionLabel: '選擇鈴聲',
                 detail: b
                     .title(a.track)
-                    .replaceFirst(RegExp(r'\.mp3$', caseSensitive: false), ''),
+                    .replaceFirst(
+                      RegExp(r'\.mp[34]$', caseSensitive: false),
+                      '',
+                    ),
                 tooltip: b.title(a.track),
                 icon: Icons.music_note_rounded,
                 color: accent,
@@ -368,7 +373,10 @@ class _EditorState extends State<_Editor> {
                 }),
                 open: () {
                   b.stop();
-                  showPanel<void>(context, SunrisePreview(a.time, b.format));
+                  showPanel<void>(
+                    context,
+                    SunrisePreview(a.time, b.format, minutes: b.sunrise, control: b.c),
+                  );
                 },
               ),
             ),

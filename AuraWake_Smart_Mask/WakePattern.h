@@ -3,7 +3,9 @@
 
 namespace AuraWakePattern {
 constexpr uint32_t DURATION_MS = 15UL * 60000UL;
-constexpr uint32_t LAP_MS = 15000UL;
+// 固定 60 圈，10 / 15 / 20 分鐘分別每圈 10 / 15 / 20 秒。
+constexpr uint32_t LAPS = 60UL;
+constexpr uint32_t lapMs(uint32_t duration) { return duration / LAPS; }
 constexpr uint32_t LEAD_SECONDS = DURATION_MS / 1000UL + 5UL * 60UL;
 
 // 深紅 → 橘黃 → 白天暖白，沿途不會突然變綠。
@@ -26,19 +28,20 @@ inline AuraRgb sunlight(float progress) {
 }
 
 // 不靠累積畫面：由經過時間直接算出每顆燈，掉幀或晚開始也不會跑錯。
-inline AuraRgb pixel(uint32_t elapsed, uint16_t index) {
+inline AuraRgb pixel(uint32_t elapsed, uint16_t index, uint32_t duration = DURATION_MS, bool soft = false) {
   if (elapsed == 0) return {0, 0, 0};  // 起點全滅，下一幀第一顆亮起。
-  if (elapsed >= DURATION_MS) return sunlight(1.0f);
+  if (elapsed >= duration) return sunlight(1.0f);
   constexpr uint16_t count = AuraConfig::LED_COUNT;
   const uint32_t step = static_cast<uint32_t>(
-      static_cast<uint64_t>(elapsed) * count / LAP_MS);
+      static_cast<uint64_t>(elapsed) * count / lapMs(duration));
   const uint16_t head = step % count;
   const uint16_t distance = (head + count - index) % count;
   // 第一圈還沒被光球經過的燈必須保持黑色，尾光不能繞到燈帶末端。
   if (step < distance) return {0, 0, 0};
   const uint32_t visitStep = step - distance;
-  constexpr uint32_t finalVisitStep = DURATION_MS / LAP_MS * count - 1;
-  const float progress = visitStep / static_cast<float>(finalVisitStep);
+  constexpr uint32_t finalVisitStep = LAPS * count - 1;
+  float progress = visitStep / static_cast<float>(finalVisitStep);
+  if (soft) progress *= progress;  // 柔和曲線：前段較暗，終點不變。
   // 每次經過後保留底光。每圈加亮一點；光球和近端尾光比底光亮。
   const float base = 16.0f + 239.0f * progress;
   const float peak = 48.0f + 207.0f * progress;

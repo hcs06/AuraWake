@@ -5,14 +5,18 @@ enum Light { off, eye, mood, wake }
 /// 與目前 C3 韌體一致的工程限制，不是眼睛照光安全認證值。
 abstract final class C3Contract {
   static const minBrightness = 7;
-  static const eyeMaxBrightness = 45;
-  static const moodMaxBrightness = 80;
+  static const wakeMaxBrightness = 15;
+  static const eyeMaxBrightness = 100;
+  static const moodMaxBrightness = 100;
   static const rise = Duration(minutes: 15);
   static const hold = Duration(minutes: 5);
+  static Duration leadFor(int minutes) =>
+      Duration(minutes: minutes) + hold;
   static const lap = Duration(seconds: 15);
   static const lead = Duration(minutes: 20);
 
   static int maxBrightness(Light mode) => switch (mode) {
+    Light.wake => wakeMaxBrightness,
     Light.eye => eyeMaxBrightness,
     Light.mood => moodMaxBrightness,
     _ => 100,
@@ -22,7 +26,11 @@ abstract final class C3Contract {
       value.clamp(minBrightness, maxBrightness(mode)).toInt();
   static int kelvin(int value) => value.clamp(2700, 5000).toInt();
   static int palette(int value) => value.clamp(0, 3).toInt();
-  static int shade(int value) => value.clamp(0, 100).toInt();
+  static const minShade = 24;
+  static int shade(int value) => value.clamp(minShade, 100).toInt();
+  // 手機左淺右深，C3 則是 0 最深、100 最淺。收送都在協定邊界反轉。
+  static int flipShade(int value) => 100 - value.clamp(0, 100).toInt();
+  static String shadeCommand(int value) => 'S:${flipShade(shade(value))}';
 }
 
 int epoch(DateTime dt) => dt.millisecondsSinceEpoch ~/ 1000;
@@ -51,15 +59,33 @@ String syncCommand(DateTime now) =>
 
 /// Wire format of buildBleStateJson in firmware 7420a90. A partial notification
 /// or an older layout cannot prove that an alarm was persisted.
+String queueCommand(List<int> times) {
+  if (times.isEmpty || times.length > 3) throw ArgumentError.value(times);
+  var previous = 1577836800;
+  final fields = <String>[];
+  for (final t in times) {
+    final minutes = (t - 1577836800) ~/ 60;
+    if (t <= previous || t % 60 != 0 || minutes > 0xffffff) {
+      throw ArgumentError.value(t);
+    }
+    previous = t;
+    fields.add(minutes.toRadixString(16).padLeft(6, '0'));
+  }
+  return 'J:${fields.join().padRight(18, '0')}';
+}
+
 class MaskState {
   const MaskState({
     this.mode = Light.off,
     this.brightness = 35,
+    this.wakeBrightness,
     this.kelvin = 3200,
     this.palette = 0,
     this.shade = 60,
     this.breath = false,
     this.period = 4,
+    this.queued = const [],
+    this.sleep = const [],
     this.worn = false,
     this.standby = true,
     this.sensor = false,
@@ -75,6 +101,7 @@ class MaskState {
     this.duration = 15,
   });
   final Light mode;
+  final int? wakeBrightness;
   final int brightness,
       kelvin,
       palette,
@@ -87,12 +114,19 @@ class MaskState {
       duration;
   final bool breath, worn, standby, sensor, led, synced, running;
   final int period;
+  final List<int> queued;
+  // 防誤觸、定時、柔和曲線、鎖定中、剩餘秒數、最近事件時間/類型/目標
+  final List<int> sleep;
+  bool get enhanced => sleep.length == 8;
+  Duration get lead => C3Contract.leadFor(duration);
+  List<int> get slots => [alarm, ...queued].where((t) => t > 0).toList();
   final double progress;
   bool get canLight => sensor && worn && !standby;
   DateTime? get target =>
       alarm == 0 ? null : DateTime.fromMillisecondsSinceEpoch(alarm * 1000);
   bool get lit => mode != Light.off;
-  int get effectiveBrightness => C3Contract.brightness(brightness, mode);
+  int get effectiveBrightness => C3Contract.brightness(
+      mode == Light.wake ? wakeBrightness ?? brightness : brightness, mode);
 
   factory MaskState.parse(String data) {
     const bad = FormatException('眼罩回傳的狀態不完整或版本不符');
@@ -124,9 +158,10 @@ class MaskState {
     return MaskState(
       mode: mode,
       brightness: i(1, 0, 100),
+      wakeBrightness: d.length >= 40 ? i(39, 7, 15) : null,
       kelvin: i(2, 2700, 5000),
       palette: i(3, 0, 3),
-      shade: i(4, 0, 100),
+      shade: C3Contract.flipShade(i(4, 0, 100)),
       duration: i(5, 1, 60),
       lap: i(6, 1, 60),
       progress: fraction.toDouble(),
@@ -139,8 +174,10 @@ class MaskState {
       synced: b(21),
       zone: i(22, -720, 840),
       breath: b(25),
-      period: d.length > 28 && const [6,10,15].contains(d[28]) ? i(28) : 4,
+      period: d.length > 28 && const [6, 10, 15].contains(d[28]) ? i(28) : 4,
       alarm: i(26),
+      sleep: d.length >= 39 ? [for (int n = 31; n <= 38; n++) i(n)] : const [],
+      queued: d.length >= 31 ? [i(29), i(30)] : const [],
       running: b(27),
     );
   }
@@ -148,6 +185,7 @@ class MaskState {
   MaskState copy({
     Light? mode,
     int? brightness,
+    int? wakeBrightness,
     int? kelvin,
     int? palette,
     int? shade,
@@ -164,11 +202,14 @@ class MaskState {
   }) => MaskState(
     mode: mode ?? this.mode,
     brightness: brightness ?? this.brightness,
+    wakeBrightness: wakeBrightness ?? this.wakeBrightness,
     kelvin: kelvin ?? this.kelvin,
     palette: palette ?? this.palette,
     shade: shade ?? this.shade,
     breath: breath ?? this.breath,
     period: period ?? this.period,
+    queued: queued,
+    sleep: sleep,
     worn: worn ?? this.worn,
     standby: standby ?? this.standby,
     alarm: alarm ?? this.alarm,
@@ -191,6 +232,7 @@ class Simulator {
   Simulator(DateTime now)
     : state = MaskState(
         mode: Light.eye,
+        wakeBrightness: 10,
         period: 6,
         worn: true,
         standby: false,
@@ -227,14 +269,14 @@ class Simulator {
     final seconds = epoch(now);
     state = state.copy(clock: seconds);
     if (state.alarm == 0) return;
-    final elapsed = seconds - state.alarm + C3Contract.lead.inSeconds;
+    final elapsed = seconds - state.alarm + state.lead.inSeconds;
     if (!state.running && seconds >= state.alarm) {
       state = state.copy(alarm: 0);
     } else if (elapsed >= 0 && state.canLight) {
       state = state.copy(
         mode: Light.wake,
         running: true,
-        progress: (elapsed / C3Contract.rise.inSeconds).clamp(0, 1),
+        progress: (elapsed / (state.duration * 60)).clamp(0, 1),
       );
     }
   }
@@ -242,7 +284,10 @@ class Simulator {
   void apply(String command) {
     if (!connected) return;
     final arg = command.substring(2);
-    if (command.startsWith('T:')) {
+    if (command.startsWith('D:')) {
+      final n = int.tryParse(arg);
+      if (n != null && n >= 7 && n <= 15) state = state.copy(wakeBrightness: n);
+    } else if (command.startsWith('T:')) {
       state = state.copy(
         synced: true,
         clock: int.parse(arg.split(',').first),
@@ -265,9 +310,12 @@ class Simulator {
               .toInt(),
         ),
         'P' => state.copy(palette: C3Contract.palette(int.parse(arg))),
-        'S' => state.copy(shade: C3Contract.shade(int.parse(arg))),
+        'S' => state.copy(shade: C3Contract.flipShade(int.parse(arg))),
         'A' => state.copy(breath: arg == 'breath'),
-        'R' => const ['6','10','15'].contains(arg) ? state.copy(period:int.parse(arg)) : state,
+        'R' =>
+          const ['6', '10', '15'].contains(arg)
+              ? state.copy(period: int.parse(arg))
+              : state,
         _ => state,
       };
     }

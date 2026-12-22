@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
@@ -364,28 +366,79 @@ class LightSlider extends StatefulWidget {
 
 class _LightSliderState extends State<LightSlider> {
   int? draft;
-  bool sending = false;
-  bool get interactive => widget.enabled && !sending;
-  Future<void> submit(double value) async {
+  bool sending = false, released = false;
+  int? pending, confirmed;
+  Timer? throttle;
+  // 自己的 BLE 寫入也會使控制器 busy，不能因此中斷手上的拖曳。
+  bool get interactive => widget.enabled || (sending && draft != null);
+
+  void change(double value, {bool end = false}) {
     if (!interactive) return;
-    sending = true;
-    try {
-      await widget.commit(value.round());
-    } finally {
-      if (mounted) {
-        widget.preview(null);
-        setState(() {
-          draft = null;
-          sending = false;
+    final n = value.round();
+    if (draft == null) confirmed = null;
+    released = end;
+    if (draft != n) {
+      setState(() => draft = n);
+      widget.preview(n);
+    }
+    pending = n;
+    if (end) {
+      throttle?.cancel();
+      throttle = null;
+    }
+    pump();
+  }
+
+  Future<void> pump() async {
+    if (!mounted || sending || throttle != null) return;
+    final n = pending;
+    pending = null;
+    if (n != null && n != confirmed) {
+      sending = true;
+      if (!released) {
+        throttle = Timer(const Duration(milliseconds: 60), () {
+          throttle = null;
+          pump();
         });
       }
+      final ok = await widget.commit(n);
+      if (!mounted) return;
+      sending = false;
+      if (!ok) {
+        throttle?.cancel();
+        throttle = null;
+        pending = confirmed = null;
+        widget.preview(null);
+        setState(() => draft = null);
+        return;
+      }
+      confirmed = n;
+      if (pending != null && pending != confirmed) {
+        pump();
+        return;
+      }
+      pending = null;
     }
+    if (released && draft != null) {
+      widget.preview(null);
+      setState(() => draft = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    throttle?.cancel();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(LightSlider old) {
     super.didUpdateWidget(old);
-    if (!sending && !widget.enabled) draft = null;
+    if (!sending && !widget.enabled) {
+      throttle?.cancel();
+      throttle = null;
+      pending = draft = null;
+    }
   }
 
   @override
@@ -503,14 +556,8 @@ class _LightSliderState extends State<LightSlider> {
                           ),
                           divisions: (widget.high - widget.low) ~/ widget.step,
                           semanticFormatterCallback: (v) => '${v.round()}$unit',
-                          onChanged: interactive
-                              ? (v) {
-                                  if (draft == v.round()) return;
-                                  setState(() => draft = v.round());
-                                  widget.preview(draft);
-                                }
-                              : null,
-                          onChangeEnd: interactive ? submit : null,
+                          onChanged: interactive ? change : null,
+                          onChangeEnd: interactive ? (v) => change(v, end:true) : null,
                         ),
                       ),
                     ),

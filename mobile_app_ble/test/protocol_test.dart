@@ -46,6 +46,59 @@ String packet({
 });
 
 void main() {
+  test('standby sunrise brightness stays separate and preserves the alarm', () {
+    final sim = Simulator(DateTime(2026, 12, 22))..wear(false);
+    final before = sim.state;
+    expect(before.wakeBrightness, 10);
+    for (final n in [7, 15, 16, 6]) {
+      sim.apply('D:$n');
+      expect(sim.state.wakeBrightness, n == 7 ? 7 : 15);
+      expect(sim.state.brightness, before.brightness);
+      expect(sim.state.alarm, before.alarm);
+      expect(sim.state.mode, Light.off);
+    }
+  });
+  for (final minutes in [10, 15, 20]) {
+    test('sunrise $minutes min: midnight rollover, ramp and hold', () {
+      final alarm = DateTime(2026, 12, 16, 0, 3);
+      final start = alarm.subtract(Duration(minutes: minutes + 5));
+      final sim = Simulator(start);
+      sim.state = MaskState(
+        worn: true, standby: false, sensor: true, led: true,
+        duration: minutes, lap: minutes, alarm: epoch(alarm),
+      );
+      sim.tick(start.subtract(const Duration(seconds: 1)));
+      expect(sim.state.running, isFalse);
+      sim.tick(start);
+      expect(sim.state.running, isTrue);
+      expect(sim.state.progress, 0);
+      sim.tick(start.add(Duration(seconds: minutes * 30)));
+      expect(sim.state.progress, 0.5);
+      sim.tick(start.add(Duration(minutes: minutes)));
+      expect(sim.state.progress, 1);
+      sim.tick(alarm);
+      expect(sim.state.progress, 1);
+    });
+  }
+  test('shade goes light to deep and round trips on all palettes', () {
+    final sim = Simulator(DateTime(2026,12,15));
+    sim.apply('M:mood');
+    for (var p = 0; p < 4; p++) {
+      sim.apply('P:$p');
+      expect(C3Contract.shadeCommand(0), 'S:76');
+      expect(C3Contract.shadeCommand(23), 'S:76');
+      for (final ui in [24, 33, 50, 67, 100]) {
+        final command = C3Contract.shadeCommand(ui);
+        expect(command, 'S:${100-ui}');
+        sim.apply(command);
+        expect(sim.state.shade, ui);
+        final data = jsonDecode(packet(mode: 'mood'));
+        data['d'][3] = p;
+        data['d'][4] = 100-ui;
+        expect(MaskState.parse(jsonEncode(data)).shade, ui);
+      }
+    }
+  });
   test('breathing period supports new devices and preserves legacy four seconds', () {
     final sim = Simulator(DateTime(2026,12,15));
     expect(sim.state.period,6);
@@ -67,14 +120,14 @@ void main() {
   test('C3 mode limits and effective brightness match firmware output', () {
     expect(C3Contract.brightness(0, Light.wake), 7);
     expect(C3Contract.brightness(6, Light.eye), 7);
-    expect(C3Contract.brightness(100, Light.eye), 45);
-    expect(C3Contract.brightness(100, Light.mood), 80);
-    expect(C3Contract.brightness(101, Light.wake), 100);
+    expect(C3Contract.brightness(100, Light.eye), 100);
+    expect(C3Contract.brightness(100, Light.mood), 100);
+    expect(C3Contract.brightness(101, Light.wake), 15);
     final stored = MaskState.parse(packet(mode: 'eye', brightness: 100));
     expect(stored.brightness, 100); // 不捏造硬體回報的主亮度。
-    expect(stored.effectiveBrightness, 45); // 畫面顯示實際模式上限。
-    expect(stored.copy(mode: Light.mood).effectiveBrightness, 80);
-    expect(stored.copy(mode: Light.wake).effectiveBrightness, 100);
+    expect(stored.effectiveBrightness, 100); // 畫面顯示實際模式上限。
+    expect(stored.copy(mode: Light.mood).effectiveBrightness, 100);
+    expect(stored.copy(mode: Light.wake).effectiveBrightness, 15);
     expect(C3Contract.lead, C3Contract.rise + C3Contract.hold);
     expect(C3Contract.lap, const Duration(seconds: 15));
   });
@@ -88,7 +141,7 @@ void main() {
       expect(sim.state.brightness, 7);
       sim.apply('B:150');
       expect(sim.state.brightness, 100);
-      expect(sim.state.effectiveBrightness, 45);
+      expect(sim.state.effectiveBrightness, 100);
       sim.apply('E:1000');
       expect(sim.state.kelvin, 2700);
       sim.apply('E:9000');
@@ -96,7 +149,7 @@ void main() {
       sim.apply('P:9');
       expect(sim.state.palette, 3);
       sim.apply('S:-1');
-      expect(sim.state.shade, 0);
+      expect(sim.state.shade, 100);
       sim.apply('M:off');
       expect(sim.state.alarm, target);
       sim.tick(DateTime(2026, 12, 13, 6, 40));
@@ -215,9 +268,9 @@ void main() {
       });
       await c.connect('AA:BB:CC:DD:EE:01');
       for (final sample in [
-        ('eye', 100, 45),
-        ('mood', 100, 80),
-        ('wake', 150, 100),
+        ('eye', 100, 100),
+        ('mood', 100, 100),
+        ('wake', 150, 15),
         ('wake', 1, 7),
       ]) {
         await event('state', packet(mode: sample.$1));

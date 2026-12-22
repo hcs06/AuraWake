@@ -11,7 +11,8 @@ import java.io.File
 fun Context.trackUri(id: String): Uri {
     if (id.isEmpty()) return RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
     require(id.matches(Regex("[a-zA-Z0-9-]+")))
-    return Uri.fromFile(File(filesDir,"$id.mp3"))
+    val mp4 = File(filesDir,"$id.mp4")
+    return Uri.fromFile(if (mp4.isFile) mp4 else File(filesDir,"$id.mp3"))
 }
 
 fun Context.playRing(uri:Uri,volume:Int,loop:Boolean,failed:()->Unit):MediaPlayer {
@@ -88,15 +89,19 @@ class RingService : Service() {
         }
         val volume = alarm.optInt("volume",70)
         val gradual = store.settings.optBoolean("fade",true)
+        // 未回應才加強，絕不更動手機系統音量或超出使用者選定音量。
+        val backup = store.settings.optBoolean("backup",false)
+        var initial = if (backup) volume * 7 / 10 else volume
         fun start(uri: Uri, fail: () -> Unit) {
             player?.release()
             player = null
             try {
-                val p = playRing(uri, if (gradual) 1 else volume,true,fail)
+                val level = initial
+                val p = playRing(uri, if (gradual) minOf(1,level) else level,true,fail)
                 player = p
                 if (gradual) for (step in 1..30) handler.postDelayed({
                     if (player === p) {
-                        val gain = volume * step / 3000f
+                        val gain = level * step / 3000f
                         p.setVolume(gain,gain)
                     }
                 },step*1000L)
@@ -108,7 +113,17 @@ class RingService : Service() {
         val uri = if (alarm.has("oldUri")) Uri.parse(alarm.getString("oldUri"))
             else trackUri(alarm.optString("track"))
         start(uri) { fallback() }
-        handler.postDelayed({stopSelf()},300000)
+        if (backup) {
+            for (step in 1..30) handler.postDelayed({
+                val gain = (initial + (volume-initial)*step/30f)/100f
+                runCatching { player?.setVolume(gain,gain) }
+            },180000L+step*1000L)
+            handler.postDelayed({
+                initial = volume
+                fallback()
+            },300000L)
+        }
+        handler.postDelayed({stopSelf()},if (backup) 600000L else 300000L)
         return START_NOT_STICKY
     }
 

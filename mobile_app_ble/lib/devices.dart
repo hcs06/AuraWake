@@ -268,7 +268,7 @@ class SettingsSheet extends StatelessWidget {
                           ActionRow(
                             CupertinoIcons.arrow_left_right,
                             '左右滑動',
-                            detail: '調整亮度，每次 5%',
+                            detail: '調整亮度，每次 2%',
                           ),
                           ActionRow(
                             CupertinoIcons.hand_point_right,
@@ -294,7 +294,9 @@ class SettingsSheet extends StatelessWidget {
                       ),
                     ),
                     space,
-                    Text('喚醒期間僅支援滑動調整亮度與長按關燈。'),
+                    Text(
+                      '開啟睡眠鎖後，關燈會鎖定觸控。長按 3 秒解鎖，放開後再操作。喚醒時自動解鎖，僅支援滑動調整亮度與長按關燈。',
+                    ),
                   ]),
                 ),
               ),

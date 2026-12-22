@@ -423,8 +423,38 @@ class Control extends ChangeNotifier {
     }
     return ok;
   });
+  Future<bool> scheduleQueue(List<int> times) => _run('同步眼罩排程', () async {
+    final generation = _generation;
+    final command = queueCommand(times);
+    if (!await _sync() ||
+        generation != _generation ||
+        state.running ||
+        epoch(now()) >= times.first ||
+        state.queued.length != 2)
+      return false;
+    return _send(
+      command,
+      (s) => s.queued.length == 2 && s.slots.join(',') == times.join(','),
+    );
+  });
+
+  Future<bool> sleepPlan(int minutes, int lock, int timer, int soft) =>
+      _run('睡眠設定', () async {
+        if (!linked || demo || state.mode == Light.wake || !state.enhanced)
+          return false;
+        return _send(
+          'U:$minutes,$lock,$timer,$soft',
+          (s) =>
+              s.enhanced &&
+              s.duration == minutes &&
+              s.sleep[0] == lock &&
+              s.sleep[1] == timer &&
+              s.sleep[2] == soft,
+        );
+      });
+
   Future<bool> cancel() => _run('取消喚醒', () async {
-    final ok = await _send('H:0', (s) => s.alarm == 0 && !s.running);
+    final ok = await _send('H:0', (s) => s.slots.isEmpty && !s.running);
     if (ok) {
       unawaited(_store());
     }
@@ -445,7 +475,17 @@ class Control extends ChangeNotifier {
     return _run('調整燈光', () => _send(command, match));
   }
 
+  Future<bool> setWakeBrightness(int n) {
+    if (state.wakeBrightness == null) return Future.value(false);
+    final value = C3Contract.brightness(n, Light.wake);
+    return _run('日出亮度', () =>
+        _send('D:$value', (s) => s.wakeBrightness == value));
+  }
+
   Future<bool> brightness(int n) {
+    if (state.mode == Light.wake && state.wakeBrightness != null) {
+      return setWakeBrightness(n);
+    }
     final value = C3Contract.brightness(n, state.mode);
     return _light('B:$value', (s) => s.brightness == value);
   }
@@ -462,7 +502,7 @@ class Control extends ChangeNotifier {
 
   Future<bool> shade(int n) {
     final value = C3Contract.shade(n);
-    return _light('S:$value', (s) => s.shade == value);
+    return _light(C3Contract.shadeCommand(value), (s) => s.shade == value);
   }
 
   Future<bool> breath(bool value) =>

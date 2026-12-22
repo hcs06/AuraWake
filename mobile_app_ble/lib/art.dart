@@ -20,6 +20,24 @@ const shades = [
   Color(0xffd4e0ef),
 ];
 const shadeNames = ['藍色', '綠色', '橙黃', '冷灰白'];
+// 使用韌體校正前的三個配色錨點，手機刻度由淺至深。
+const _moodStops = [
+  [Color(0xff9bbeff), Color(0xff1c58ff), Color(0xff0c2dff)],
+  [Color(0xff9be6af), Color(0xff22be5e), Color(0xff0aaa2d)],
+  [Color(0xffffcd91), Color(0xffff911c), Color(0xffff4804)],
+  [Color(0xfff5faff), Color(0xffbed2de), Color(0xff7d96af)],
+];
+
+Color moodTint(int palette, int shade) {
+  final stops = _moodStops[palette];
+  final i = shade < 50 ? 0 : 1;
+  return Color.lerp(stops[i], stops[i+1], (shade-i*50)/50)!;
+}
+
+final moodBands = List.generate(4, (p) => List.generate(20,
+  (i) => moodTint(p, C3Contract.minShade + i*4)));
+
+double pulseScale(double halfCycle) => .65 + .35 * math.cos(math.pi * halfCycle);
 const kelvins = [
   Color(0xffff985b),
   Color(0xffffac6e),
@@ -75,11 +93,7 @@ Color tint(MaskState s) => switch (s.mode) {
     const Color(0xff89baff),
     (s.kelvin - 2700) / 2300,
   )!,
-  Light.mood => Color.lerp(
-    const Color(0xffded6f4),
-    shades[s.palette],
-    .12 + s.shade * .0088,
-  )!,
+  Light.mood => moodTint(s.palette, s.shade),
 };
 
 class SunriseMark extends StatelessWidget {
@@ -219,8 +233,7 @@ class _MaskStudioState extends State<MaskStudio>
                 builder: (context, _) => CustomPaint(
                   painter: _MaskPainter(
                     hue ?? base,
-                    amount *
-                        (1 - .75 * Curves.easeInOut.transform(pulse.value)),
+                    amount * pulseScale(pulse.value),
                   ),
                 ),
               ),

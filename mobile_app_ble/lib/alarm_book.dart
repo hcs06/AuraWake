@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
@@ -91,6 +93,7 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
   String title(String id) => tracks[id]?['name'] ?? '系統鬧鐘';
   Alarm create() => Alarm(
     c.now().microsecondsSinceEpoch.toString(),
+    mask: settings['defaultMask'] != false,
     volume: volume,
     snooze: snooze,
     track: track,
@@ -100,45 +103,98 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
     return '${t.hour < 12 ? '上午' : '下午'} ${t.hour % 12 == 0 ? 12 : t.hour % 12}:${two(t.minute)}';
   }
 
+  int get sunrise => c.linked
+      ? c.state.duration
+      : (settings['planDevice'] == c.lastId ? settings['sunrise'] ?? 15 : 15);
+  Duration get lead => C3Contract.leadFor(sunrise);
+  List<List<int>> get history => [
+    for (final row in settings['events'] ?? []) List<int>.from(row),
+  ];
+  bool _savingEvent = false;
+  Future<void> capture() async {
+    if (!loaded || _disposed || !c.linked || !c.state.enhanced || _savingEvent)
+      return;
+    final s = c.state;
+    final rows = history;
+    final entry = s.sleep.sublist(5);
+    final fresh = entry.first > 0 && !rows.any((r) => listEquals(r, entry));
+    if (!fresh &&
+        settings['planDevice'] == c.lastId &&
+        settings['sunrise'] == s.duration)
+      return;
+    _savingEvent = true;
+    try {
+      await call('settings', {
+        'planDevice': c.lastId,
+        'sunrise': s.duration,
+        if (fresh) 'events': [entry, ...rows.take(29)],
+      });
+    } finally {
+      _savingEvent = false;
+    }
+  }
+
   Alarm? get next => alarms.where((a) => a.upcoming > 0).firstOrNull;
   bool get phoneReady =>
       status['notifications'] == true && status['exact'] == true;
+  bool get clockReady =>
+      c.state.synced &&
+      c.state.zone == c.now().timeZoneOffset.inMinutes &&
+      (c.state.clock - epoch(c.now())).abs() < 10;
   bool maskReady(Alarm a) =>
       a.on &&
       a.mask &&
       a.at > 0 &&
-      (c.linked ? c.state.alarm == a.at ~/ 1000 : owns && last == a.at ~/ 1000);
+      (c.linked
+          ? clockReady && c.state.slots.contains(a.at ~/ 1000)
+          : owns && saved.contains(a.at ~/ 1000));
   Alarm? get nextReady => alarms
       .where((a) => a.upcoming > 0 && ((a.music && phoneReady) || maskReady(a)))
       .firstOrNull;
-  int get desired {
+  List<int> get saved =>
+      (settings['maskQueue'] as List?)?.cast<int>() ??
+      (last == 0 ? <int>[] : [last]);
+  bool get multi => c.state.queued.length == 2;
+  int get desired => targets.firstOrNull ?? 0;
+  bool get matches => listEquals(targets, c.state.slots);
+  List<int> get targets {
     final times =
         alarms
             .where(
               (a) => a.on && a.mask && a.at > c.now().millisecondsSinceEpoch,
             )
             .map((a) => a.at ~/ 1000)
+            .where((t) => !dismissed.contains(t))
+            .toSet()
             .toList()
           ..sort();
-    return times.firstOrNull ?? 0;
+    return times.take(!c.linked || multi ? 3 : 1).toList();
   }
 
   int get last => settings['lastMask'] ?? 0;
+  List<int> get dismissed => settings['device'] == c.lastId
+      ? (settings['dismissedMask'] as List? ?? [])
+            .cast<int>()
+            .where((t) => t > epoch(c.now()))
+            .toList()
+      : <int>[];
   bool get owns => last != 0 && settings['device'] == c.lastId;
   String? get syncStatus {
     if (desired == 0) {
-      if (last > epoch(c.now()) &&
-          (!c.linked || (owns && c.state.alarm == last))) {
+      if (saved.any((t) => t > epoch(c.now())) &&
+          (!c.linked || (owns && saved.contains(c.state.alarm)))) {
         return '眼罩仍可能亮起，請連線取消舊排程';
       }
       return null;
     }
     if (!c.linked) {
-      if (owns && last == desired) return '曾同步至眼罩，點此重新確認';
-      if (last > epoch(c.now())) return '舊時間可能仍生效，點此同步眼罩';
+      if (owns && listEquals(saved, targets)) return '曾同步至眼罩，點此重新確認';
+      if (saved.any((t) => t > epoch(c.now()))) return '舊時間可能仍生效，點此同步眼罩';
       return '眼罩待同步，點此連接';
     }
-    if (c.state.alarm == desired) {
+    if (c.state.running && !matches) return '正在喚醒，結束後再同步下一組';
+    if (!clockReady) return syncing ? '正在校準眼罩時間…' : '眼罩時間未確認，點此重試';
+    if (matches) {
       return '眼罩已同步 · ${format(DateTime.fromMillisecondsSinceEpoch(desired * 1000))}';
     }
     return syncing ? '正在同步眼罩…' : '眼罩尚未同步，點此重試';
@@ -170,7 +226,13 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _running = false;
+  bool _deferred = false;
   void _connection() {
+    if (c.linked && !syncing && !c.busy) unawaited(capture());
+    if (_deferred && !c.busy && !syncing && c.linked) {
+      _deferred = false;
+      scheduleMicrotask(sync);
+    }
     final ended = _running && !c.state.running;
     _running = c.state.running;
     if (ended && c.linked) scheduleMicrotask(sync);
@@ -208,6 +270,7 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
       _emit();
       return true;
     } on PlatformException catch (e) {
+      if (op == 'import') importNote = e.message ?? '匯入失敗，請重新選取';
       c.message?.call(e.message ?? '無法儲存，請再試一次');
     } on MissingPluginException {
       if (op != 'read') c.message?.call('此裝置不支援鬧鐘');
@@ -216,35 +279,94 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> refresh() async {
-    if (await call('read')) await sync();
+    if (await call('read')) {
+      await sync();
+      await capture();
+    }
   }
 
   Future<void> sync() async {
-    if (!loaded || _disposed || !c.linked || syncing || c.busy) return;
+    if (!loaded || _disposed || !c.linked || syncing) return;
+    if (c.busy) {
+      _deferred = true;
+      return;
+    }
+    _deferred = false;
     syncing = true;
     _emit();
-    final target = desired;
+    // 眼罩在日出期間跳到下一組：不要把使用者剛關掉的日出排回去。
+    if (owns &&
+        multi &&
+        !c.state.running &&
+        (clockReady ||
+            (c.state.enhanced &&
+                c.state.sleep[7] == last &&
+                [1, 2].contains(c.state.sleep[6]))) &&
+        last > epoch(c.now()) &&
+        last <= epoch(c.now()) + lead.inSeconds &&
+        listEquals(saved.skip(1).toList(), c.state.slots)) {
+      final ok = await call('settings', {
+        'dismissedMask': [...dismissed, last],
+        'lastMask': c.state.alarm,
+        'maskQueue': c.state.slots,
+      });
+      if (!ok || !c.linked || _disposed) {
+        syncing = false;
+        _emit();
+        return;
+      }
+    }
+    final times = targets;
+    final target = times.firstOrNull ?? 0;
     final device = c.lastId;
     try {
+      // 重啟後若先校時，已離線取消的排程可能立即點燈。先撤銷再校時。
+      if (!clockReady && c.state.enhanced && !c.state.running &&
+          owns && saved.contains(c.state.alarm) && !times.contains(c.state.alarm)) {
+        if (!await c.cancel() || !c.linked || device != c.lastId) return;
+      }
+      if (!clockReady && target == 0 && !c.state.running && c.state.enhanced &&
+          c.state.alarm == 0) {
+        if (!await c.sync() || !c.linked || device != c.lastId) return;
+      }
       if (target == 0) {
         if (!owns) return;
-        if (c.state.running && last <= epoch(c.now())) return;
-        if (c.state.alarm == last && !await c.cancel()) return;
-        await call('settings', {'lastMask': 0});
-      } else if (target != c.state.alarm) {
-        if (c.state.running && last <= epoch(c.now())) return;
-        if (await c.scheduleAt(
-          DateTime.fromMillisecondsSinceEpoch(target * 1000),
-        )) {
-          await call('settings', {'lastMask': target, 'device': device});
+        if (c.state.running) return;
+        if (saved.contains(c.state.alarm) && !await c.cancel()) return;
+        if (!c.linked || device != c.lastId) return;
+        await call('settings', {'lastMask': 0, 'maskQueue': []});
+      } else if (!matches) {
+        if (c.state.running) return;
+        final ok = multi
+            ? await c.scheduleQueue(times)
+            : await c.scheduleAt(
+                DateTime.fromMillisecondsSinceEpoch(target * 1000),
+              );
+        if (ok && c.linked && device == c.lastId) {
+          await call('settings', {
+            'lastMask': target,
+            'maskQueue': times,
+            'device': device,
+          });
         }
-      } else if (!owns || last != target) {
-        await call('settings', {'lastMask': target, 'device': device});
+      } else {
+        // 斷電後排程仍在，但時鐘可能歸零。只校時，不重送 H 以免重啟日出。
+        if (!clockReady && !await c.sync()) return;
+        if (!c.linked || c.lastId != device || c.state.alarm != target) return;
+        if (!owns || !listEquals(saved, times)) {
+          await call('settings', {
+            'lastMask': target,
+            'maskQueue': times,
+            'device': device,
+          });
+        }
       }
     } finally {
       syncing = false;
       _emit();
-      if (target != desired && !_disposed) scheduleMicrotask(sync);
+      if (!_disposed && (!listEquals(times, targets) || device != c.lastId)) {
+        scheduleMicrotask(sync);
+      }
     }
   }
 
@@ -262,13 +384,26 @@ class AlarmBook extends ChangeNotifier with WidgetsBindingObserver {
     return ok;
   }
 
+  String? importNote;
   Future<void> importMusic() async {
     if (importing) return;
+    importNote = null;
     importing = true;
     _emit();
-    await call('import');
-    importing = false;
-    _emit();
+    try {
+      final ok = await call('import');
+      if (ok) {
+        final id = status['importedId'];
+        importNote = id is String && tracks.containsKey(id)
+            ? '已匯入：${title(id)}，可點選試聽'
+            : '未新增音檔，請重新選取';
+      } else {
+        importNote ??= '已取消選檔';
+      }
+    } finally {
+      importing = false;
+      _emit();
+    }
   }
 
   Future<void> preview(String id, int level) async {

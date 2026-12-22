@@ -408,9 +408,19 @@ class _Alarms extends StatelessWidget {
       icon: const Icon(Icons.bluetooth_rounded, size: 18),
       label: Text(message, textAlign: TextAlign.center),
     );
-    final needsSync = wait != null && (!c.linked || desired != c.state.alarm);
+    final needsSync =
+        wait != null &&
+        (!c.linked || !b.clockReady || !b.matches);
     final empty = rows.isEmpty;
     return _page([
+      if (rows.where((a) => a.on && a.mask).length > 1)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            '${!c.linked ? "連線後確認眼罩排程" : b.multi ? "眼罩最多儲存最近 3 組，目前 ${c.state.slots.length} 組" : "此韌體只支援最近 1 組"}，後續需連線同步。\n${b.syncStatus ?? ""}',
+            style: type(14),
+          ),
+        ),
       Row(
         children: [
           const SunriseMark(width: 26),
@@ -429,6 +439,25 @@ class _Alarms extends StatelessWidget {
           ),
         ],
       ),
+      if (c.online && c.state.wakeBrightness != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: LightSlider(
+            title: '日出亮度 · 所有鬧鐘',
+            icon: Icons.wb_twilight_rounded,
+            value: c.state.wakeBrightness!,
+            low: C3Contract.minBrightness,
+            high: C3Contract.wakeMaxBrightness,
+            commit: c.setWakeBrightness,
+            enabled: !c.busy,
+            preview: (_) {},
+            hue: peach,
+          ),
+        )
+      else if (!c.online)
+        connect('連接眼罩設定日出亮度')
+      else
+        Text('更新眼罩韌體後可預設日出亮度', style: type(14)),
       MotionSwap(
         permission,
         permission

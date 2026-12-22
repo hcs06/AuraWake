@@ -522,7 +522,7 @@ class LampControls extends StatelessWidget {
                   low: C3Contract.minBrightness,
                   high: C3Contract.maxBrightness(s.mode),
                   icon: CupertinoIcons.sun_max,
-                  commit: c.brightness,
+                  commit: (v) => c.state.mode == s.mode ? c.brightness(v) : Future.value(false),
                   enabled: ready,
                   hue: hue,
                   preview: (v) =>
@@ -537,7 +537,7 @@ class LampControls extends StatelessWidget {
                     high: 5000,
                     step: 50,
                     icon: CupertinoIcons.thermometer,
-                    commit: c.kelvin,
+                    commit: (v) => c.state.mode == Light.eye ? c.kelvin(v) : Future.value(false),
                     enabled: ready,
                     hue: accent,
                     spectrum: kelvins,
@@ -548,16 +548,22 @@ class LampControls extends StatelessWidget {
                   LightSlider(
                     title: '顏色深淺',
                     value: s.shade,
-                    low: 0,
+                    low: C3Contract.minShade,
                     high: 100,
                     icon: CupertinoIcons.drop,
-                    commit: c.shade,
+                    commit: (v) => c.state.mode == Light.mood && c.state.palette == s.palette
+                        ? c.shade(v) : Future.value(false),
                     enabled: ready,
                     hue: hue,
-                    spectrum: [const Color(0xffe5ddfa), hue],
+                    spectrum: moodBands[s.palette],
                     preview: (v) =>
                         preview.value = v == null ? null : s.copy(shade: v),
                   ),
+                  if (s.shade < C3Contract.minShade)
+                    TextButton(
+                      onPressed: ready ? () => c.shade(C3Contract.minShade) : null,
+                      child: Text('眼罩仍為舊設定 ${s.shade}%，點此調至 ${C3Contract.minShade}%'),
+                    ),
                   const SizedBox(height: 5),
                   LayoutBuilder(
                     builder: (context, b) {

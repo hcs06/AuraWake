@@ -14,7 +14,10 @@ class MainActivity : FlutterActivity() {
     private var sound: SoundPanel? = null
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == 815) {
-            sound?.importFile(if (resultCode == RESULT_OK) data?.data else null)
+            val uri = data?.data ?: data?.clipData?.let {
+                if (it.itemCount > 0) it.getItemAt(0).uri else null
+            }
+            sound?.importFile(uri, resultCode == RESULT_OK)
             return
         }
         super.onActivityResult(requestCode,resultCode,data)

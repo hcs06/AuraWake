@@ -14,6 +14,17 @@ final messenger =
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('mask preview uses matching shade endpoints and cosine envelope', () {
+    for (var p=0;p<4;p++) {
+      expect(moodBands[p].first,moodTint(p,24));
+      expect(moodBands[p].last,moodTint(p,100));
+    }
+    expect(moodTint(2,50), const Color(0xffff911c));
+    expect(moodTint(3,100), const Color(0xff7d96af));
+    expect(pulseScale(0),1);
+    expect(pulseScale(.5),closeTo(.65,.0001));
+    expect(pulseScale(1),closeTo(.30,.0001));
+  });
   setUp(() {
     messenger.setMockMethodCallHandler(
       channel,
@@ -46,21 +57,23 @@ void main() {
       final c = await open(t, const Size(390, 844));
       var slider = t.widget<Slider>(find.byType(Slider).first);
       expect(slider.min, 7);
-      expect(slider.max, 45);
+      expect(slider.max, 100);
+      expect(t.widget<Slider>(find.byType(Slider).last).min, 2700);
       await t.tap(find.text('心情光'));
       await t.pumpAndSettle();
       slider = t.widget<Slider>(find.byType(Slider).first);
-      expect(slider.max, 80);
+      expect(slider.max, 100);
+      expect(t.widget<Slider>(find.byType(Slider).last).min, 24);
       c.sim.state = c.state.copy(brightness: 100);
       c.setAuto(c.autoLink); // 收到外部狀態更新後重建畫面。
       await t.pumpAndSettle();
       slider = t.widget<Slider>(find.byType(Slider).first);
-      expect(slider.value, 80);
+      expect(slider.value, 100);
       expect(c.state.brightness, 100);
       await t.tap(find.text('舒適光'));
       await t.pumpAndSettle();
       slider = t.widget<Slider>(find.byType(Slider).first);
-      expect(slider.value, 45);
+      expect(slider.value, 100);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -123,7 +136,7 @@ void main() {
   });
 
   testWidgets(
-    'a color temperature drag previews on the product before commit',
+    'temperature changes before release and keeps the final value',
     (t) async {
       final c = await open(t, const Size(412, 915));
       final slider = find.byType(Slider).last;
@@ -139,7 +152,7 @@ void main() {
           .state
           .kelvin;
       expect(preview, greaterThan(3200));
-      expect(c.state.kelvin, 3200);
+      expect(c.state.kelvin, preview);
       await finger.up();
       await t.pumpAndSettle();
       expect(c.state.kelvin, preview);
@@ -166,8 +179,6 @@ void main() {
           t.widget<CupertinoPicker>(dial.last).scrollController!.selectedItem %
           60;
       expect(selected, isNot(0));
-      await t.tap(find.text('眼罩喚醒'));
-      await t.pumpAndSettle();
       await t.ensureVisible(find.textContaining('漸亮'));
       await t.pumpAndSettle();
       await t.tap(find.textContaining('漸亮'));
@@ -183,6 +194,27 @@ void main() {
     },
   );
 
+  testWidgets(
+    'brightness tracks finger before release and flushes last move',
+    (t) async {
+      final c = await open(t, const Size(412, 915));
+      final slider = find.byType(Slider).first;
+      await t.ensureVisible(slider);
+      final bounds = t.getRect(slider);
+      final start = c.state.brightness;
+      final finger = await t.startGesture(Offset(bounds.left+40,bounds.center.dy));
+      await finger.moveBy(const Offset(60,0));
+      await t.pump(const Duration(milliseconds:120));
+      expect(c.state.brightness, lessThan(start));
+      final mid = c.state.brightness;
+      await finger.moveBy(const Offset(120,0));
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(c.state.brightness, greaterThan(mid));
+      expect(t.widget<Slider>(slider).value, c.state.brightness.toDouble());
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'unworn and lost simulation link both remove interactive sliders',
     (t) async {
@@ -216,6 +248,13 @@ void main() {
       ),
     );
     expect(find.text('前一天 23:50'), findsOneWidget);
+    final level = find.byKey(const Key('sunrise-preview-level'));
+    final slider = t.widget<Slider>(level);
+    expect([slider.min, slider.value, slider.max], [7, 10, 15]);
+    await t.drag(level, const Offset(800, 0));
+    await t.pumpAndSettle();
+    expect(t.widget<Slider>(level).value, 15);
+    expect(find.text('僅供預覽，未寫入眼罩'), findsOneWidget);
     expect(find.text('00:05'), findsOneWidget);
     expect(find.text('00:10'), findsOneWidget);
     await t.pumpWidget(const SizedBox());

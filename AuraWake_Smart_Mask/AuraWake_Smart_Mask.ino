@@ -40,8 +40,9 @@ struct AuraSettings {
   uint8_t moodPalette = 2;                       // 心情光色盤編號 0～3
   uint8_t moodShade = 50;                        // 心情光深淺 0～100
   bool moodBreathing = false;                    // false=恆亮，true=柔和呼吸
-  uint8_t wakeMinutes = 15;                      // 舊設定欄位保留相容；實際由 WakePattern 固定15分鐘
-  uint8_t wakeLapSeconds = 15;                   // 舊設定欄位保留相容；實際由 WakePattern 固定每圈15秒
+  uint8_t breathSeconds = AuraConfig::MOOD_BREATH_DEFAULT_SECONDS;
+  uint8_t wakeMinutes = 15;                      // 舊設定欄位保留相容；實際由睡眠計畫決定
+  uint8_t wakeLapSeconds = 15;                   // 舊設定欄位保留相容；實際由睡眠計畫決定
   uint16_t currentLimitMa = AuraConfig::DEFAULT_CURRENT_LIMIT_MA;  // 電流上限
   int16_t timezoneOffsetMinutes = AuraConfig::DEFAULT_TIMEZONE_OFFSET_MINUTES;  // 時區
 };
@@ -91,11 +92,35 @@ uint32_t lastFrameMs = 0;
 uint32_t modeEnteredMs = 0;
 uint32_t wakeStartedMs = 0;
 constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 7;  // 主亮度最低7%，完全熄燈使用Off模式。
-constexpr uint32_t WAKE_DURATION_MS = AuraWakePattern::DURATION_MS;
-constexpr uint32_t WAKE_LAP_MS = AuraWakePattern::LAP_MS;
-constexpr uint32_t WAKE_LEAD_SECONDS = AuraWakePattern::LEAD_SECONDS;
+// 睡眠偏好獨立儲存，舊版網站的 W 指令不會意外改掉新排程。
+uint8_t sleepPlan[4] = {15, 1, 0, 0}; // 漸亮分鐘、防誤觸、熄燈分鐘、柔和曲線
+// 日出獨立記住最高亮度，不沿用睡前燈的亮度。
+constexpr uint8_t MAX_WAKE_PERCENT = 15;
+uint8_t wakePercent = 10;
+uint8_t& activePercent() {
+  return settings.mode == AuraMode::Wake ? wakePercent : settings.brightnessPercent;
+}
+uint32_t sleepStarted = 0;
+bool sleepTimerActive = false, touchLocked = false;
+uint32_t wakeEvent[3] = {}; // 發生時間、原因、原定起床時間
+uint32_t sunriseMs() { return sleepPlan[0] * 60000UL; }
+uint32_t sleepRemaining(uint32_t now) {
+  if (!sleepTimerActive) return 0;
+  const uint32_t total = sleepPlan[2] * 60000UL, elapsed = now - sleepStarted;
+  return elapsed >= total ? 0 : total - elapsed;
+}
+float sleepFade(uint32_t now) {
+  return sleepTimerActive ? min(1.0f, sleepRemaining(now) / 60000.0f) : 1.0f;
+}
+bool validPlan(int m, int lock, int timer, int soft) {
+  return (m == 20 || m == 10 || m == 15) && (lock == 0 || lock == 1) &&
+    (timer == 0 || timer == 5 || timer == 10 || timer == 15 || timer == 30) &&
+    (soft == 0 || soft == 1);
+}
+uint32_t leadSeconds() { return sunriseMs() / 1000UL + 300UL; }
 uint32_t wakeAlarmEpoch = 0;  // 最終起床時間；0 表示未排程。
 bool wakeAlarmRunning = false;
+uint32_t wakeNext = 0, wakeLast = 0;
 bool startupOk = false;
 String serialLine;
 
@@ -206,7 +231,7 @@ float easeInOut(float value) {
 float wakeProgress() {
   if (settings.mode != AuraMode::Wake) return 0.0f;
   const uint32_t elapsed = millis() - wakeStartedMs;
-  const uint32_t totalMs = WAKE_DURATION_MS;
+  const uint32_t totalMs = sunriseMs();
   return constrain(elapsed / static_cast<float>(totalMs), 0.0f, 1.0f);
 }
 
@@ -219,7 +244,7 @@ String buildBleStateJson() {
   json += F("{\"v\":1,\"d\":[\"");
   json += modeName(settings.mode);
   json += F("\",");
-  json += settings.brightnessPercent;
+  json += activePercent();
   json += ',';
   json += settings.eyeKelvin;
   json += ',';
@@ -227,9 +252,9 @@ String buildBleStateJson() {
   json += ',';
   json += settings.moodShade;
   json += ',';
-  json += WAKE_DURATION_MS / 60000UL;
+  json += sleepPlan[0];
   json += ',';
-  json += WAKE_LAP_MS / 1000UL;
+  json += AuraWakePattern::lapMs(sunriseMs()) / 1000UL;
   json += ',';
   json += String(wakeProgress(), 3);
   json += ',';
@@ -276,6 +301,18 @@ String buildBleStateJson() {
   json += wakeAlarmEpoch;
   json += ',';
   json += wakeAlarmRunning ? F("true") : F("false");
+  // 保留前 28 欄，讓舊版 App 仍能讀取原本的資料。
+  json += ',';
+  json += settings.breathSeconds;
+  json += ',';
+  json += wakeNext;
+  json += ',';
+  json += wakeLast;
+  for (int i = 1; i < 4; ++i) { json += ','; json += sleepPlan[i]; }
+  json += ','; json += touchLocked ? 1 : 0;
+  json += ','; json += (sleepRemaining(millis()) + 999UL) / 1000UL;
+  for (auto value : wakeEvent) { json += ','; json += value; }
+  json += ','; json += wakePercent;
   json += F("]}");
   return json;
 }
@@ -283,6 +320,7 @@ String buildBleStateJson() {
 // 依目前模式取得真正能使用的亮度上限，避免舒適光在 45% 以上滑很多次
 // 才開始變暗，或心情光在 80% 以上看起來沒有反應。
 uint8_t brightnessLimitForCurrentMode() {
+  if (settings.mode == AuraMode::Wake) return MAX_WAKE_PERCENT;
   if (settings.mode == AuraMode::EyeComfort) {
     return AuraConfig::EYE_COMFORT_MAX_PERCENT;
   }
@@ -299,7 +337,7 @@ void applySliderSwipeBrightness(int8_t direction) {
   selfTestActive = false;                                  // 只要使用者開始用滑條調亮度，就停止硬體自我測試
   const bool increase = direction > 0;
   const uint8_t brightnessLimit = brightnessLimitForCurrentMode();    // 現在這個模式最多允許多亮
-  const uint8_t currentBrightness = min(settings.brightnessPercent,
+  const uint8_t currentBrightness = min(activePercent(),
                                         brightnessLimit);
   const int16_t signedStep = increase       // 真正決定「加還是減」
                                  ? AuraConfig::TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT
@@ -310,8 +348,8 @@ void applySliderSwipeBrightness(int8_t direction) {
       static_cast<int16_t>(currentBrightness) + signedStep,
       static_cast<int16_t>(MIN_BRIGHTNESS_PERCENT), static_cast<int16_t>(brightnessLimit)));
 
-  if (settings.brightnessPercent != nextBrightness) {
-    settings.brightnessPercent = nextBrightness;
+  if (activePercent() != nextBrightness) {
+    activePercent() = nextBrightness;
     scheduleSettingsSave();
     bleStatePublishPending = true;
   }
@@ -335,15 +373,46 @@ void resetSliderGesture() {
 }
 
 // 眼罩拿掉後立即停止所有燈光與手勢，並把關燈狀態保存下來。
+// 整組寫入，避免斷電時只更新部分時間。
+bool saveWakeQueue(uint32_t first, uint32_t second, uint32_t third) {
+  uint32_t slots[] = {first, second, third};
+  if (preferences.putBytes("wakeQueue", slots, sizeof(slots)) != sizeof(slots)) return false;
+  wakeAlarmEpoch = first;
+  wakeNext = second;
+  wakeLast = third;
+  return true;
+}
+
+void advanceWakeQueue() {
+  if (!saveWakeQueue(wakeNext, wakeLast, 0)) {
+    Serial.println(F("[WAKE] Storage error"));
+    wakeAlarmEpoch = wakeNext;
+    wakeNext = wakeLast;
+    wakeLast = 0;
+  }
+  bleStatePublishPending = true;
+}
+
+void recordWake(uint32_t reason) {
+  const time_t now = time(nullptr);
+  if (now < 1700000000 || !wakeAlarmEpoch) return;
+  wakeEvent[0] = now;
+  wakeEvent[1] = reason;
+  wakeEvent[2] = wakeAlarmEpoch;
+  preferences.putBytes("wakeEvent", wakeEvent, sizeof(wakeEvent));
+}
+
 void enterStandby(uint32_t nowMs) {
+  sleepTimerActive = false;
+  touchLocked = false;
   standbyActive = true;                 // 把待機狀態設成 true
   maskWorn = false;                     // 把眼罩佩戴狀態設成 false
   proximityTransitionStartedMs = 0;
   selfTestActive = false;               // 如果原本正在進行硬體自我測試，就把它停止
   if (wakeAlarmRunning) {
+    recordWake(1);
     wakeAlarmRunning = false;
-    wakeAlarmEpoch = 0;
-    preferences.putULong("wakeAt", 0);
+    advanceWakeQueue();
   }
   settings.mode = AuraMode::Off;        // 把目前燈光模式設定成 Off，也就是關閉模式
   modeEnteredMs = nowMs;
@@ -404,7 +473,7 @@ void updateWearState(uint16_t value, uint32_t nowMs) {
 // tapCount 是點擊次數
 void applyTapGesture(uint8_t tapCount) {
   // 機狀態就忽視這函式
-  if (standbyActive) return;  
+  if (standbyActive || touchLocked) return;
   if (settings.mode == AuraMode::Wake) return;  // 喚醒時點擊不切模式。
   if (tapCount == 1 && settings.mode == AuraMode::Mood) {
     settings.moodBreathing = !settings.moodBreathing;
@@ -475,9 +544,14 @@ void processSliderPosition(uint8_t nextPosition, uint32_t nowMs) {
     sliderTouchLastPosition = nextPosition;
     // 容許手指在一格內微抖，已跨過滑動門檻則不算長按。
     if (!sliderTouchMoved &&
-        nowMs - sliderTouchStartedMs >= AuraConfig::TOUCH_LONG_PRESS_MS) {
+        nowMs - sliderTouchStartedMs >= (touchLocked ? 3000UL : AuraConfig::TOUCH_LONG_PRESS_MS)) {
       sliderLongPressHandled = true;
       pendingTapCount = 0;
+      if (touchLocked) {
+        touchLocked = false; // 解鎖不點燈，必須放開後再操作。
+        bleStatePublishPending = true;
+        return;
+      }
       toggleLightPower();
       Serial.println(F("[SLIDER] long press: toggle power"));
     }
@@ -493,7 +567,7 @@ void processSliderPosition(uint8_t nextPosition, uint32_t nowMs) {
     if (sliderLongPressHandled) {
       pendingTapCount = 0;  // 長按放開不再觸發其他手勢。
     } else if (sliderTouchMoved) {
-      applySliderSwipeBrightness(sliderSwipeDirection);
+      if (!touchLocked) applySliderSwipeBrightness(sliderSwipeDirection);
       pendingTapCount = 0;
     } else if (!sliderTouchHadAnyMovement &&
                sliderTouchSampleCount >= AuraConfig::TOUCH_TAP_MIN_SAMPLES &&
@@ -600,6 +674,8 @@ void serviceInputDevices(uint32_t nowMs) {
 
 // 把全部設定一次寫進 NVS，避免連續九次寫入造成 LED 暫停。
 void saveSettings() {
+  if (preferences.getUChar("wakePct", 10) != wakePercent)
+    preferences.putUChar("wakePct", wakePercent);
   StoredSettingsV2 stored{};
   stored.magic = SETTINGS_BLOB_MAGIC;
   stored.version = SETTINGS_BLOB_VERSION;
@@ -613,6 +689,8 @@ void saveSettings() {
   stored.currentLimitMa = settings.currentLimitMa;
   stored.timezoneOffsetMinutes = settings.timezoneOffsetMinutes;
   stored.moodBreathing = settings.moodBreathing ? 1 : 0;
+  if (preferences.getUChar("breathSec", 0) != settings.breathSeconds)
+    preferences.putUChar("breathSec", settings.breathSeconds);
 
   if (preferences.putBytes("cfg1", &stored, sizeof(stored)) != sizeof(stored)) {
     Serial.println(F("[SETTINGS] NVS save failed"));
@@ -636,7 +714,28 @@ void serviceSettingsSave(uint32_t nowMs) {
 
 // 開機時從 NVS 讀回設定，並用 constrain() 防止壞資料超出安全範圍。
 void loadSettings() {
-  wakeAlarmEpoch = preferences.getULong("wakeAt", 0);
+  const uint8_t savedWake = preferences.getUChar("wakePct", 10);
+  wakePercent = constrain(savedWake, MIN_BRIGHTNESS_PERCENT, MAX_WAKE_PERCENT);
+  uint8_t plan[4];
+  if (preferences.getBytesLength("sleepPlan") == sizeof(plan) &&
+      preferences.getBytes("sleepPlan", plan, sizeof(plan)) == sizeof(plan)) {
+    // 舊自訂時長回到預設值，保留鎖定、熄燈計時和柔和設定。
+    if (plan[0] != 20 && plan[0] != 10 && plan[0] != 15) plan[0] = 15;
+    if (validPlan(plan[0], plan[1], plan[2], plan[3])) memcpy(sleepPlan, plan, sizeof(plan));
+  }
+  if (preferences.getBytesLength("wakeEvent") == sizeof(wakeEvent))
+    preferences.getBytes("wakeEvent", wakeEvent, sizeof(wakeEvent));
+  const uint8_t seconds = preferences.getUChar("breathSec", 6);
+  if (seconds == 6 || seconds == 10 || seconds == 15) settings.breathSeconds = seconds;
+  uint32_t slots[3];
+  if (preferences.getBytesLength("wakeQueue") == sizeof(slots) &&
+      preferences.getBytes("wakeQueue", slots, sizeof(slots)) == sizeof(slots)) {
+    wakeAlarmEpoch = slots[0];
+    wakeNext = slots[1];
+    wakeLast = slots[2];
+  } else {
+    wakeAlarmEpoch = preferences.getULong("wakeAt", 0);
+  }
   StoredSettingsV2 stored{};
   const bool blobValid =
       preferences.getBytesLength("cfg1") == sizeof(stored) &&
@@ -740,9 +839,18 @@ void setMode(AuraMode mode, bool restartWake) {
   // 使用者切換一般模式時，立刻結束可能仍在執行的自我測試。
   selfTestActive = false;
   if (mode != AuraMode::Wake && wakeAlarmRunning) {
+    recordWake(2);
     wakeAlarmRunning = false;
-    wakeAlarmEpoch = 0;
-    preferences.putULong("wakeAt", 0);
+    advanceWakeQueue();
+  }
+  if (mode == AuraMode::Off && settings.mode != AuraMode::Off)
+    touchLocked = sleepPlan[1] && !standbyActive;
+  if (mode != AuraMode::Off) touchLocked = false;
+  bool bedtime = mode == AuraMode::Mood || mode == AuraMode::EyeComfort;
+  if (!bedtime) sleepTimerActive = false;
+  else if (!sleepTimerActive && sleepPlan[2]) {
+    sleepTimerActive = true;
+    sleepStarted = millis();
   }
   // 長按再開燈只恢復睡前燈光，不把已停止的喚醒重新當成睡前模式。
   if (mode == AuraMode::Mood || mode == AuraMode::EyeComfort) lastActiveMode = mode;
@@ -776,14 +884,22 @@ AuraRgb moodColor() {
 void renderWake(uint32_t nowMs) {
   const uint32_t elapsed = nowMs - wakeStartedMs;
   for (uint16_t i = 0; i < AuraConfig::LED_COUNT; ++i) {
-    leds.setPixel(i, AuraWakePattern::pixel(elapsed, i));
+    leds.setPixel(i, AuraWakePattern::pixel(elapsed, i, sunriseMs(), sleepPlan[3]));
   }
   // 日出已有自己的漸亮曲線，不再重複 Gamma 壓暗，避免初段被取整成全黑。
   // 主亮度及 LedEngine 的安全電流限制仍然有效。
-  leds.show(percentToByte(settings.brightnessPercent), false);
+  leds.show(percentToByte(wakePercent), false);
 }
 
 // 繪製舒適光：使用暖色溫、限制最高亮度，切換時慢慢淡入。
+// App、觸控和 BLE 共用 7～100 刻度；只在最後出光時映射，保留小數。
+float bedtimeLevel(uint8_t value) {
+  const float t = (constrain(value, MIN_BRIGHTNESS_PERCENT, 100) - MIN_BRIGHTNESS_PERCENT)
+                  / float(100 - MIN_BRIGHTNESS_PERCENT);
+  return 2.55f * (MIN_BRIGHTNESS_PERCENT +
+      t * (AuraConfig::BEDTIME_OUTPUT_MAX_PERCENT - MIN_BRIGHTNESS_PERCENT));
+}
+
 void renderEyeComfort(uint32_t nowMs) {
   // RGB LED 無法做出經過認證的高演色白光；這裡只模擬暖色、限制亮度並慢慢淡入。
   // 它是舒適用情境光，不可當作醫療或專業護眼燈具。
@@ -793,10 +909,14 @@ void renderEyeComfort(uint32_t nowMs) {
   const float fade = constrain((nowMs - modeEnteredMs) /
                                    static_cast<float>(AuraConfig::MODE_FADE_MS),
                                0.0f, 1.0f);
-  leds.show(static_cast<uint8_t>(percentToByte(cappedPercent) * fade));
+  leds.show(bedtimeLevel(cappedPercent) * fade * sleepFade(nowMs));
 }
 
 // 繪製心情光：選擇色盤、套用深淺，同樣限制最大亮度並淡入。
+float breathProgress(float phase) {
+  return 0.5f + 0.5f * cosf(phase * TWO_PI);
+}
+
 void renderMood(uint32_t nowMs) {
   leds.fill(moodColor());
   const uint8_t cappedPercent = min(settings.brightnessPercent,
@@ -804,17 +924,19 @@ void renderMood(uint32_t nowMs) {
   const float fade = constrain((nowMs - modeEnteredMs) /
                                    static_cast<float>(AuraConfig::MODE_FADE_MS),
                                0.0f, 1.0f);
-  float effectScale = 1.0f;
+  float breath = -1.f;
   if (settings.moodBreathing) {
-    const float phase = (nowMs % AuraConfig::MOOD_BREATH_PERIOD_MS) /
-                        static_cast<float>(AuraConfig::MOOD_BREATH_PERIOD_MS);
-    const float wave = 0.5f - 0.5f * cosf(phase * TWO_PI);
-    const float minimumScale =
-        AuraConfig::MOOD_BREATH_MIN_SCALE_PERCENT / 100.0f;
-    effectScale = minimumScale + (1.0f - minimumScale) * wave;
+    // 按實際經過時間累加，換週期時接續原本的亮度，不跳回起點。
+    static uint32_t previousMs = 0;
+    static float phase = 0.0f;
+    const uint32_t elapsed = nowMs - previousMs;
+    previousMs = nowMs;
+    if (elapsed > 500) phase = 0.0f;
+    else phase += elapsed / (settings.breathSeconds * 1000.0f);
+    if (phase >= 1.0f) phase -= 1.0f;
+    breath = breathProgress(phase);
   }
-  leds.show(static_cast<uint8_t>(
-      percentToByte(cappedPercent) * fade * effectScale));
+  leds.show(bedtimeLevel(cappedPercent) * fade * sleepFade(nowMs), true, breath, settings.moodPalette == 3);
 }
 
 // 關燈時要清空每顆顏色，再送出一次全黑資料。
@@ -866,9 +988,11 @@ bool applyBleControlCommand(String command) {
   command.trim();
   bool saveAfterChange = false;
 
-  // 待機時只接受校時、讀取狀態與關燈，不讓遠端把未配戴的眼罩點亮。
+  // 待機可修改呼吸週期，但不能點亮眼罩。
   if (standbyActive && command != "Q" && command != "M:off" &&
-      !command.startsWith("T:") && !command.startsWith("H:")) {
+      !command.startsWith("D:") &&
+      !command.startsWith("T:") && !command.startsWith("H:") &&
+      !command.startsWith("J:") && !command.startsWith("U:") && !command.startsWith("R:")) {
     Serial.printf("[BLE] Ignored during standby: %s\n", command.c_str());
     return false;
   }
@@ -882,16 +1006,55 @@ bool applyBleControlCommand(String command) {
     selfTestActive = false;
   }
 
-  if (command.startsWith("H:")) {
+  // J: 三組各六位十六進位，從 2020 UTC 起算的分鐘數，尾端補零。
+  if (command.startsWith("D:")) {
+    // 定時頁可以在未配戴時設定；不開燈、不改排程。
+    int value;
+    char extra;
+    if (sscanf(command.c_str(), "D:%2d%c", &value, &extra) != 1 ||
+        value < MIN_BRIGHTNESS_PERCENT || value > MAX_WAKE_PERCENT) return false;
+    wakePercent = value;
+    saveAfterChange = true;
+  } else if (command.startsWith("U:")) {
+    int m, lock, timer, soft;
+    char extra;
+    if (wakeAlarmRunning || settings.mode == AuraMode::Wake ||
+        sscanf(command.c_str(), "U:%2d,%1d,%2d,%1d%c", &m, &lock, &timer, &soft, &extra) != 4 ||
+        !validPlan(m, lock, timer, soft)) return false;
+    uint8_t plan[] = {uint8_t(m),uint8_t(lock),uint8_t(timer),uint8_t(soft)};
+    if (preferences.putBytes("sleepPlan", plan, sizeof(plan)) != sizeof(plan)) return false;
+    if (timer != sleepPlan[2]) {
+      sleepTimerActive = timer && (settings.mode == AuraMode::Mood || settings.mode == AuraMode::EyeComfort);
+      sleepStarted = millis();
+    }
+    memcpy(sleepPlan, plan, sizeof(plan));
+    if (!lock) touchLocked = false;
+    bleStatePublishPending = true;
+  } else if (command.startsWith("J:")) {
+    const time_t now = time(nullptr);
+    if (wakeAlarmRunning || command.length() != 20 || now < 1700000000) return false;
+    uint32_t slots[3] = {};
+    for (int i = 0; i < 3; ++i) {
+      String field = command.substring(2 + i * 6, 8 + i * 6);
+      for (int j = 0; j < 6; ++j) if (!isxdigit(field[j])) return false;
+      uint32_t minutes = strtoul(field.c_str(), nullptr, 16);
+      if (!minutes) continue;
+      slots[i] = 1577836800UL + minutes * 60UL;
+      if (slots[i] <= now || (i && (!slots[i-1] || slots[i] <= slots[i-1]))) return false;
+    }
+    if (!slots[0] || !saveWakeQueue(slots[0], slots[1], slots[2])) return false;
+    bleStatePublishPending = true;
+  } else if (command.startsWith("H:")) {
+    if (command.length() <= 2 || command.length() > 12) return false;
+    for (int i = 2; i < command.length(); ++i) if (!isdigit(command[i])) return false;
     const uint32_t target = strtoul(command.substring(2).c_str(), nullptr, 10);
     const time_t now = time(nullptr);
     if (target != 0 && (now < 1700000000 || target <= static_cast<uint32_t>(now))) return false;
     const bool wasWake = settings.mode == AuraMode::Wake;
+    if (!saveWakeQueue(target, 0, 0)) return false;
     wakeAlarmRunning = false;
     // 儲存／取消待執行排程不打斷舒適光或心情光；僅停止已在進行的喚醒。
     if (wasWake) setMode(AuraMode::Off);
-    wakeAlarmEpoch = target;
-    preferences.putULong("wakeAt", target);
     bleStatePublishPending = true;
   } else if (command == "M:wake") {
     setMode(AuraMode::Wake, true);
@@ -948,7 +1111,8 @@ bool applyBleControlCommand(String command) {
     }
     saveAfterChange = true;
   } else if (command.startsWith("B:")) {
-    settings.brightnessPercent = constrain(command.substring(2).toInt(), MIN_BRIGHTNESS_PERCENT, 100);
+    const int limit = settings.mode == AuraMode::Wake ? MAX_WAKE_PERCENT : 100;
+    activePercent() = constrain(command.substring(2).toInt(), MIN_BRIGHTNESS_PERCENT, limit);
     saveAfterChange = true;
   } else if (command.startsWith("E:")) {
     settings.eyeKelvin = constrain(command.substring(2).toInt(), 2700, 5000);
@@ -959,6 +1123,10 @@ bool applyBleControlCommand(String command) {
   } else if (command.startsWith("S:")) {
     settings.moodShade = constrain(command.substring(2).toInt(), 0, 100);
     saveAfterChange = true;
+  } else if (command == "R:6" || command == "R:10" || command == "R:15") {
+    settings.breathSeconds = command.substring(2).toInt();
+    saveAfterChange = true;
+    bleStatePublishPending = true;
   } else if (command == "A:steady") {
     settings.moodBreathing = false;
     saveAfterChange = true;
@@ -1083,7 +1251,7 @@ void serviceBle(uint32_t nowMs) {
     // 先清除上一個控制器留下的發光狀態，再處理新連線送來的指令。
     bleReconnectCleanupPending = false;
     selfTestActive = false;
-    if (!wakeAlarmRunning) {
+    if (!wakeAlarmRunning && !sleepTimerActive) {
       setMode(AuraMode::Off);
       renderOff();
     }
@@ -1091,7 +1259,7 @@ void serviceBle(uint32_t nowMs) {
     Serial.println(F("[BLE] Fast reconnect cleanup complete"));
   }
 
-  if (bleDisconnectPending && !bleConnected && !wakeAlarmRunning) {
+  if (bleDisconnectPending && !bleConnected && !wakeAlarmRunning && !sleepTimerActive) {
     // 藍牙斷線就清空舊指令並關燈，避免無人控制時仍持續發光。
     bleDisconnectPending = false;
     if (bleCommandQueue != nullptr) xQueueReset(bleCommandQueue);
@@ -1135,7 +1303,25 @@ void publishBleState(uint32_t nowMs, bool ledFrameRendered) {
 }
 
 // 每一幀依目前模式選擇正確的燈效；自我測試進行時有最高優先權。
+uint32_t benchStartUs = 0, benchFrames = 0, benchErrors = 0;
 bool renderLeds(uint32_t nowMs) {
+  // 僅限序列埠要求且已關燈時測全黑傳輸，正常閃燈、排程與感測優先。
+  if (benchStartUs) {
+    if (settings.mode != AuraMode::Off || selfTestActive) {
+      benchStartUs = 0;
+    } else {
+      leds.clear();
+      if (!leds.show(0)) ++benchErrors;
+      ++benchFrames;
+      uint32_t us = micros() - benchStartUs;
+      if (us >= 3000000UL) {
+        Serial.printf("[BLACK] frames=%lu errors=%lu fps=%.1f\n",
+                      benchFrames, benchErrors, benchFrames * 1e6f / us);
+        benchStartUs = 0;
+      }
+      return true;
+    }
+  }
   if (standbyActive) {
     if (nowMs - lastFrameMs >= AuraConfig::FRAME_INTERVAL_MS) {
       lastFrameMs = nowMs;
@@ -1148,7 +1334,9 @@ bool renderLeds(uint32_t nowMs) {
     serviceSelfTest(nowMs);
     return true;
   }
-  if (nowMs - lastFrameMs < AuraConfig::FRAME_INTERVAL_MS) return false;
+  // 呼吸時由 RMT 傳輸速度控制刷新；其他模式維持原本的 33 ms。
+  if (!(settings.mode == AuraMode::Mood && settings.moodBreathing) &&
+      nowMs - lastFrameMs < AuraConfig::FRAME_INTERVAL_MS) return false;
   lastFrameMs = nowMs;
 
   switch (settings.mode) {
@@ -1175,6 +1363,28 @@ void handleSerialCommand(String command) {
   command.trim();
   if (command == "STATE") {
     Serial.println(buildBleStateJson());
+  } else if (command == "BLACKBENCH" && settings.mode == AuraMode::Off && !selfTestActive) {
+    benchFrames = benchErrors = 0;
+    benchStartUs = micros();
+    Serial.printf("[LEVEL] 7/34/100 = %.2f/%.2f/%.2f step=%d\n",
+        bedtimeLevel(7)/2.55f, bedtimeLevel(34)/2.55f, bedtimeLevel(100)/2.55f,
+        AuraConfig::TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT);
+    // 只計算參考案例，不將色光送出。
+    const float peak = (86.f/255.f) * (1040.f / (160.f*367.f*20.f/255.f));
+    AuraLedEngine::BreathMixer test;
+    float worst = 0, sums[3] = {};
+    for (int n = 0; n < 2100; ++n) {
+      const float scale = peak * (0.3f + 0.7f * breathProgress(n / 2100.f));
+      AuraRgb v = test.mix({255,98,14},scale,true);
+      sums[0] += v.r - 255*scale;
+      sums[1] += v.g - 98*scale;
+      sums[2] += v.b - 14*scale;
+      if (n%14 == 13) for (auto &sum:sums) {
+        worst = max(worst, fabsf(sum)/14.f);
+        sum = 0;
+      }
+    }
+    Serial.printf("[BREATH] 140fps simulation max100msError=%.4f\n",worst);
   } else if (command.startsWith("WAKEFRAME:")) {
     // 只計算畫面，不點燈：用來確認第一圈、回圈及完成時的真實動畫演算法。
     const uint32_t elapsed = command.substring(10).toInt();
@@ -1182,13 +1392,13 @@ void handleSerialCommand(String command) {
     uint16_t maximum = 0;
     uint16_t brightest = 0;
     for (uint16_t i = 0; i < AuraConfig::LED_COUNT; ++i) {
-      const AuraRgb color = AuraWakePattern::pixel(elapsed, i);
+      const AuraRgb color = AuraWakePattern::pixel(elapsed, i, sunriseMs(), sleepPlan[3]);
       const uint16_t sum = color.r + color.g + color.b;
       if (sum) ++lit;
       if (sum > maximum) { maximum = sum; brightest = i; }
     }
-    const AuraRgb first = AuraWakePattern::pixel(elapsed, 0);
-    const AuraRgb last = AuraWakePattern::pixel(elapsed, AuraConfig::LED_COUNT - 1);
+    const AuraRgb first = AuraWakePattern::pixel(elapsed, 0, sunriseMs(), sleepPlan[3]);
+    const AuraRgb last = AuraWakePattern::pixel(elapsed, AuraConfig::LED_COUNT - 1, sunriseMs(), sleepPlan[3]);
     Serial.printf("[WAKEFRAME] ms=%lu lit=%u peak=%u first=%u last=%u max=%u\n",
                   elapsed, lit, brightest, first.r, last.r, maximum);
   } else if (command == "SENSORS") {
@@ -1278,13 +1488,13 @@ void loop() {
   // 排程儲存在 C3；到點後不依賴手機或網頁持續連線。
   const time_t alarmNow = time(nullptr);
   if (wakeAlarmEpoch && !wakeAlarmRunning && alarmNow > 1700000000) {
-    const uint32_t start = wakeAlarmEpoch - WAKE_LEAD_SECONDS;
+    const uint32_t start = wakeAlarmEpoch - leadSeconds();
     if (static_cast<uint32_t>(alarmNow) >= start) {
       if (static_cast<uint32_t>(alarmNow) >= wakeAlarmEpoch || standbyActive) {
         // 未配戴時不點燈；錯過起床時間則取消本次排程。
         if (static_cast<uint32_t>(alarmNow) >= wakeAlarmEpoch) {
-          wakeAlarmEpoch = 0;
-          preferences.putULong("wakeAt", 0);
+          recordWake(3);
+          advanceWakeQueue();
           bleStatePublishPending = true;
         }
       } else {
@@ -1295,7 +1505,17 @@ void loop() {
       }
     }
   }
-  const bool ledFrameRendered = renderLeds(nowMs);
+  if (sleepTimerActive && !sleepRemaining(millis())) setMode(AuraMode::Off);
+  // 最終起床時間後最多再亮十分鐘；避免無人操作一直亮或擋住後續排程。
+  if (wakeAlarmRunning && (alarmNow >= wakeAlarmEpoch + 600UL ||
+      millis() - wakeStartedMs >= leadSeconds() * 1000UL + 600000UL ||
+      (wakeNext && alarmNow >= wakeAlarmEpoch && alarmNow >= wakeNext - leadSeconds()))) {
+    recordWake(4);
+    wakeAlarmRunning = false;
+    advanceWakeQueue();
+    setMode(AuraMode::Off);
+  }
+  const bool ledFrameRendered = renderLeds(millis());
   publishBleState(nowMs, ledFrameRendered);
   serviceSettingsSave(nowMs);
   delay(1);

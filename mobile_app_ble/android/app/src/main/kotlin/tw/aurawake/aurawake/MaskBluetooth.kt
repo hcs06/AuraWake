@@ -27,6 +27,7 @@ class MaskBluetooth(private val context: Context, private val channel: MethodCha
     private var mtu = 23
     private var subscribed = false
     private var writing: MethodChannel.Result? = null
+    private var sliderWrite = false
     private var reading = false
     private var queued: Pair<String,MethodChannel.Result>? = null
     private var timeout: Runnable? = null
@@ -202,6 +203,7 @@ class MaskBluetooth(private val context: Context, private val channel: MethodCha
         val bytes = text.toByteArray(Charsets.US_ASCII)
         if (bytes.size > mtu - 3) { result.error("size","指令過長",null); return }
         handler.removeCallbacks(poll)
+        sliderWrite = text.startsWith("B:") || text.startsWith("E:") || text.startsWith("S:")
         writing = result
         arm()
         val sent = runCatching {
@@ -258,7 +260,7 @@ class MaskBluetooth(private val context: Context, private val channel: MethodCha
             writing = null
             if (status == 0) pending?.success(null)
             else pending?.error("gatt","眼罩寫入失敗（$status）",null)
-            scheduleRead(200)
+            scheduleRead(if (sliderWrite && !subscribed) 60 else 200)
         }
     }
 }

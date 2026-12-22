@@ -84,7 +84,8 @@ class SoundPanel(private val a: Activity, private val channel: MethodChannel) {
                         check(picker == null) { "正在匯入音樂" }
                         a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type="audio/mpeg"
+                            type="*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("audio/mpeg","video/mp4","audio/mp4"))
                         },815)
                         picker = result
                         return@setMethodCallHandler
@@ -123,20 +124,36 @@ class SoundPanel(private val a: Activity, private val channel: MethodChannel) {
         }
     }
 
-    fun importFile(uri: Uri?) {
+    fun importFile(uri: Uri?, confirmed: Boolean) {
         val reply = picker ?: return
         picker = null
-        if (uri == null) { reply.success(null); return }
+        if (!confirmed) { reply.success(null); return }
+        if (uri == null) {
+            reply.error("import","選檔器未回傳檔案，請改從手機的下載資料夾選取",null)
+            return
+        }
         Thread {
             val id = UUID.randomUUID().toString()
-            val file = File(a.filesDir,"$id.mp3")
+            var file = File(a.filesDir,"$id.mp3")
+            var stage = "讀取檔案"
             try {
                 val resolver = a.contentResolver
-                val title = resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+                val name = runCatching { resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
-                } ?: "我的音樂.mp3"
-                require(title.endsWith(".mp3",true))
+                } }.getOrNull()?.trim().orEmpty()
+                val ext = when (val suffix = name.substringAfterLast('.', "").lowercase()) {
+                    "mp3","mp4" -> suffix
+                    else -> when (resolver.getType(uri)?.lowercase()) {
+                        "audio/mpeg","audio/mp3" -> "mp3"
+                        "audio/mp4","video/mp4" -> "mp4"
+                        else -> throw IllegalArgumentException("請選擇 MP3 或有音軌的 MP4")
+                    }
+                }
+                val title = if (name.endsWith(".$ext",true)) name else
+                    name.ifBlank { "我的音樂" } + ".$ext"
+                file = File(a.filesDir,"$id.$ext")
                 requireNotNull(resolver.openInputStream(uri)).use { input ->
+                    stage = "複製音檔，請確認檔案已下載且空間足夠"
                     file.outputStream().use { out ->
                         val buf = ByteArray(65536)
                         var total = 0
@@ -144,28 +161,47 @@ class SoundPanel(private val a: Activity, private val channel: MethodChannel) {
                             val n = input.read(buf)
                             if (n < 0) break
                             total += n
-                            check(total <= 100*1024*1024) { "請選擇小於 100 MB 的 MP3" }
+                            require(total <= 100*1024*1024) { "請選擇不超過 100 MB 的 MP3 或 MP4" }
                             out.write(buf,0,n)
                         }
                     }
                 }
-                val meta = MediaMetadataRetriever()
+                require(file.length() > 0) { "音檔是空的，請重新下載" }
+                stage = "辨識音軌，請確認檔案完整且未加密"
+                val extractor = MediaExtractor()
                 val duration = try {
-                    meta.setDataSource(file.path)
-                    require(meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)=="audio/mpeg")
-                    meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
-                } finally { meta.release() }
-                require(duration > 0)
+                    // 用本機副本的檔案描述符檢查真正音軌，不依賴容器標籤或時長。
+                    file.inputStream().use { extractor.setDataSource(it.fd) }
+                    val audio = (0 until extractor.trackCount)
+                        .map { extractor.getTrackFormat(it) }
+                        .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                        ?: throw IllegalArgumentException("找不到音軌，請選擇有聲音的檔案")
+                    runCatching { audio.getLong(MediaFormat.KEY_DURATION) / 1000L }
+                        .getOrDefault(0L).coerceAtLeast(0L)
+                } finally { extractor.release() }
                 a.runOnUiThread {
-                    val store = AlarmStore(a)
-                    store.tracks.put(id,JSONObject().put("name",title).put("ms",duration))
-                    store.save()
-                    reply.success(snapshot(store))
+                    try {
+                        val store = AlarmStore(a)
+                        store.tracks.put(id,JSONObject().put("name",title).put("ms",duration))
+                        val response = JSONObject(snapshot(store)).put("importedId",id).toString()
+                        store.save()
+                        reply.success(response)
+                    } catch (e: Exception) {
+                        android.util.Log.w("AuraImport","save: ${e.javaClass.simpleName}")
+                        reply.error("import","鈴聲清單儲存失敗，請確認手機空間",null)
+                    }
                 }
             } catch (e: Exception) {
                 file.delete()
-                a.runOnUiThread { reply.error("import",if (e is IllegalStateException) e.message
-                    else "無法匯入，請選擇有效的 MP3 檔案",null) }
+                android.util.Log.w("AuraImport","$stage: ${e.javaClass.simpleName}")
+                val message = when (e) {
+                    is SecurityException -> "沒有讀取權限，請重新選取本機音檔"
+                    is java.io.FileNotFoundException -> "無法開啟檔案，請先下載到手機"
+                    is IllegalArgumentException -> e.message?.takeIf { it.startsWith("請選擇") ||
+                        it.startsWith("音檔是空") || it.startsWith("找不到音軌") } ?: "無法$stage"
+                    else -> "無法$stage"
+                }
+                a.runOnUiThread { reply.error("import",message,null) }
             }
         }.start()
     }

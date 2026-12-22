@@ -3,11 +3,20 @@ import 'package:flutter/material.dart';
 
 import 'art.dart';
 import 'components.dart';
+import 'controller.dart';
 import 'protocol.dart';
 
-/// Preview only. There is deliberately no device or schedule writer here.
+/// 動畫只在手機播放；調整亮度不會啟動日出或變更鬧鐘時間。
 class SunrisePreview extends StatefulWidget {
-  const SunrisePreview(this.target, this.format, {super.key});
+  const SunrisePreview(
+    this.target,
+    this.format, {
+    super.key,
+    this.minutes = 15,
+    this.control,
+  });
+  final Control? control;
+  final int minutes;
   final DateTime target;
   final String Function(DateTime) format;
   @override
@@ -21,6 +30,23 @@ class _SunrisePreviewState extends State<SunrisePreview>
     duration: const Duration(seconds: 15),
     animationBehavior: AnimationBehavior.preserve,
   );
+  int? draft;
+  bool saving = false;
+  String? notice;
+
+  Future<void> saveLevel(double value) async {
+    final c = widget.control;
+    if (c == null || !c.online || c.state.wakeBrightness == null) return;
+    setState(() => saving = true);
+    final ok = await c.setWakeBrightness(value.round());
+    if (!mounted) return;
+    setState(() {
+      saving = false;
+      if (ok) draft = null;
+      notice = ok ? null : '未同步，請重新調整亮度';
+    });
+  }
+
   @override
   void dispose() {
     player.dispose();
@@ -28,10 +54,19 @@ class _SunrisePreviewState extends State<SunrisePreview>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.control ?? player,
+    builder: (_, _) => content(),
+  );
+
+  Widget content() {
+    final c = widget.control;
+    final current = c != null && c.online ? c.state.wakeBrightness : null;
+    final level = draft ?? current ?? 10;
     final t = widget.target;
-    final start = t.subtract(C3Contract.lead);
-    final end = t.subtract(C3Contract.hold);
+    final lead = C3Contract.leadFor(widget.minutes);
+    final start = t.subtract(lead);
+    final end = start.add(Duration(minutes: widget.minutes));
     String label(DateTime moment) =>
         '${DateUtils.isSameDay(t, moment) ? "" : "前一天 "}${widget.format(moment)}';
     return Sheet('日出預覽', [
@@ -44,9 +79,15 @@ class _SunrisePreviewState extends State<SunrisePreview>
             builder: (_, _) => Stack(
               fit: StackFit.expand,
               children: [
-                Dawn(
-                  phase: Curves.easeInOut.transform(
-                    (player.value / .75).clamp(0.0, 1.0),
+                ColoredBox(
+                  color: Colors.black,
+                  child: Opacity(
+                    opacity: level / C3Contract.wakeMaxBrightness,
+                    child: Dawn(
+                      phase: Curves.easeInOut.transform(
+                        (player.value * lead.inMinutes / widget.minutes).clamp(0.0, 1.0),
+                      ),
+                    ),
                   ),
                 ),
                 Align(
@@ -90,6 +131,39 @@ class _SunrisePreviewState extends State<SunrisePreview>
         ),
       ),
       space,
+      Row(
+        children: [
+          Expanded(child: Text('日出亮度', style: type(17))),
+          Text('$level%', style: type(18, color: peach)),
+        ],
+      ),
+      Row(
+        children: [
+          Text('7%', style: type(14)),
+          Expanded(
+            child: Slider(
+              key: const Key('sunrise-preview-level'),
+              min: 7, max: 15, divisions: 8,
+              activeColor: peach,
+              value: level.toDouble(),
+              onChanged: saving ? null : (v) => setState(() {
+                draft = v.round();
+                notice = null;
+              }),
+              onChangeEnd: saving ? null : saveLevel,
+            ),
+          ),
+          Text('15%', style: type(14)),
+        ],
+      ),
+      Text(
+        saving ? '同步中…' : notice ?? (c == null || !c.online || c.demo
+            ? '僅供預覽，未寫入眼罩'
+            : current == null ? '僅供預覽，請先更新眼罩韌體'
+            : draft == null ? '所有眼罩鬧鐘共用 · 放開滑桿即同步' : '放開滑桿同步至所有眼罩鬧鐘'),
+        style: type(14, color: secondary),
+      ),
+      space,
       Surface(
         child: Column(
           children: [
@@ -113,7 +187,7 @@ class _SunrisePreviewState extends State<SunrisePreview>
       ),
       space,
       Text(
-        '預覽只在手機顯示。眼罩會在起床前 20 分鐘開始漸亮，15 分鐘後維持亮度，直到手動關燈或摘下眼罩。',
+        '僅供手機預覽。起床前 ${lead.inMinutes} 分鐘開始，漸亮 ${widget.minutes} 分鐘，提前 5 分鐘恆亮。新版眼罩在起床後最多再亮 10 分鐘，可提前關燈或摘下。',
         style: type(14, color: secondary),
       ),
     ]);

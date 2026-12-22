@@ -71,7 +71,47 @@ class AuraLedEngine {
 
   // 把目前記住的顏色真正送到 LED。brightness 的範圍是 0～255。
   // 日出使用自己的線性漸亮曲線，所以傳入 gammaCorrect=false；仍會限制電流。
-  bool show(uint8_t brightness, bool gammaCorrect = true) {
+  // 每個通道累積捨入誤差，下一幀補回。整條只計算一次，不按位置分色。
+  struct BreathMixer {
+    float error[3] = {};
+    AuraRgb mix(AuraRgb color, float scale, bool smooth, bool gray = false) {
+      const uint8_t rgb[] = {color.r, color.g, color.b};
+      uint8_t out[3];
+      if (gray && smooth) {
+        // 先決定全色亮度，再把小數餘量分給累積誤差最大的通道。
+        // 避免低亮度白光的三個通道同時從 1 跳至 2。
+        float sum = 0;
+        for (int i=0; i<3; ++i) {
+          const float want = rgb[i]*scale;
+          out[i] = uint8_t(want);
+          error[i] += want - out[i];
+          sum += error[i];
+        }
+        int extra = constrain(int(sum+0.5f),0,3);
+        bool added[3] = {};
+        while (extra-- > 0) {
+          int best = -1;
+          for (int i=0; i<3; ++i)
+            if (!added[i] && out[i]<255 && (best<0 || error[i]>error[best])) best=i;
+          if (best<0) break;
+          ++out[best];
+          added[best]=true;
+          error[best]-=1.f;
+        }
+        return {out[0],out[1],out[2]};
+      }
+      for (int i = 0; i < 3; ++i) {
+        const float target = rgb[i] * scale;
+        const float value = target + (smooth ? error[i] : 0.f);
+        const int rounded = int(value + 0.5f);
+        out[i] = constrain(rounded, 0, 255);
+        error[i] = smooth && target > 0 ? value - out[i] : 0.f;
+      }
+      return {out[0],out[1],out[2]};
+    }
+  };
+
+  bool show(float brightness, bool gammaCorrect = true, float breath = -1.f, bool gray = false) {
     if (!_ready) return false;
 
     // 先校正顏色，再算這個畫面在安全電流內最多能亮多少。
@@ -102,17 +142,44 @@ class AuraLedEngine {
     _appliedScalePercent = static_cast<uint8_t>(
         safeMaximumScale * 100.0f + 0.5f);
     const float outputScale = (brightness / 255.0f) * safeMaximumScale;
+    const bool uniform = breath >= 0.f;
+    static BreathMixer mixer;
+    static uint32_t lastUs = 0;
+    static unsigned stable = 0;
+    AuraRgb mood = {};
+    if (uniform) {
+      const uint32_t now = micros();
+      // 不穩定或太暗時停用時間混合，避免慢速補幀及整條明滅。
+      stable = (lastUs && now-lastUs <= 10000 && _lastWriteOk) ? min(32U,stable+1) : 0;
+      lastUs = now;
+      const AuraRgb c = _correctedPixels[0];
+      const float minScale = AuraConfig::MOOD_BREATH_MIN_SCALE_PERCENT / 100.f;
+      const float scale = outputScale * (minScale + (1.f-minScale)*breath);
+      const float dominant = max(c.r,max(c.g,c.b)) * scale;
+      // 灰白的能量分散在三色，單一通道低於 4 不代表整條太暗。
+      const float sum = (c.r + c.g + c.b) * scale;
+      mood = mixer.mix(c, scale, stable >= 12 && (gray ? sum >= 3.f : dominant >= 4.f), gray);
+      // 每一幀仍受原本的電流預算約束，包含三通道同時向上捨入時。
+      const int budget = int(allowedDynamicCurrent * 255.f / (20.f * AuraConfig::LED_COUNT));
+      while (mood.r + mood.g + mood.b > budget) {
+        if (mood.r >= mood.g && mood.r >= mood.b) --mood.r;
+        else if (mood.g >= mood.b) --mood.g;
+        else --mood.b;
+      }
+    } else {
+      stable = lastUs = 0;
+      mixer = {};
+    }
 
     size_t symbolIndex = 0;
     uint32_t limitedChannelSum = 0;
     for (uint16_t led = 0; led < AuraConfig::LED_COUNT; ++led) {
-      // 所有顏色使用同一比例，盡量不改變色相。
-      // 向下取整可避免 160 顆一起四捨五入後略超過電流上限。
-      const uint8_t r = static_cast<uint8_t>(
+      // 不按燈珠位置分散小數亮度；同色輸入在同一幀必須送出相同 RGB。
+      const uint8_t r = uniform ? mood.r : static_cast<uint8_t>(
           _correctedPixels[led].r * outputScale);
-      const uint8_t g = static_cast<uint8_t>(
+      const uint8_t g = uniform ? mood.g : static_cast<uint8_t>(
           _correctedPixels[led].g * outputScale);
-      const uint8_t b = static_cast<uint8_t>(
+      const uint8_t b = uniform ? mood.b : static_cast<uint8_t>(
           _correctedPixels[led].b * outputScale);
       limitedChannelSum += r + g + b;
 

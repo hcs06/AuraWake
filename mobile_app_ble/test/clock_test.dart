@@ -2,10 +2,45 @@ import 'dart:convert';
 
 import 'package:aurawake/alarm_book.dart';
 import 'package:aurawake/controller.dart';
+import 'package:aurawake/protocol.dart';
 import 'package:aurawake/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class TestMask extends Control {
+  TestMask(DateTime date) : super(clock: () => date) {
+    linked = true;
+    demo = false;
+    lastId = 'C3';
+  }
+  final commands = <String>[];
+  @override
+  MaskState state = const MaskState();
+  @override
+  Future<bool> sync() async {
+    commands.add('T');
+    state = state.copy(
+      synced: true,
+      clock: epoch(now()),
+      zone: now().timeZoneOffset.inMinutes,
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> cancel() async {
+    commands.add('H:0');
+    state = state.copy(alarm:0, running:false);
+    return true;
+  }
+
+  @override
+  Future<bool> scheduleAt(DateTime time) async {
+    commands.add('H');
+    return true;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -213,6 +248,7 @@ void main() {
       await open(t, 320);
       await tap(t, find.text('新增鬧鐘'));
       await tap(t, find.text('音樂喚醒'));
+      await tap(t, find.text('眼罩喚醒'));
       await tap(t, find.text('儲存鬧鐘'));
       expect(find.textContaining('至少開啟'), findsOneWidget);
       await tap(t, find.text('眼罩喚醒'));
@@ -289,6 +325,7 @@ void main() {
     final musicTile = find
         .ancestor(of: find.text('音樂喚醒'), matching: find.byType(Material))
         .first;
+    await tap(t, find.text('眼罩喚醒'));
     await tap(t, musicTile);
     await tap(t, find.text('系統鬧鐘'));
     await tap(t, find.text('Ocean.mp3').last);
@@ -331,8 +368,76 @@ void main() {
     final row = (data['alarms'] as Json).values.single as Json;
     expect(row['hour'], 7);
     expect(row['minute'], 0);
-    expect(row['mask'], false);
+    expect(row['mask'], true);
+    expect(row['music'], true);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('feedback replaces today rather than double counting', (t) async {
+    await open(t, 360);
+    await tap(t, find.text('設定'));
+    await tap(t, find.text('起床回饋與比較'));
+    await tap(t, find.text('4'));
+    await tap(t, find.text('儲存今日回饋'));
+    expect(data['settings']['trials'].length, 1);
+    await tap(t, find.text('5'));
+    await tap(t, find.text('更新今日回饋'));
+    expect(data['settings']['trials'].length, 1);
+    expect(data['settings']['trials'][0][2], 5);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('sleep state reports timer, lock, sunrise duration and removal', () {
+    final s = MaskState.parse(
+      jsonEncode({
+        'v': 1,
+        'd': [
+          'off',
+          46,
+          3600,
+          3,
+          67,
+          12,
+          15,
+          0,
+          1200,
+          160,
+          100,
+          true,
+          true,
+          false,
+          true,
+          1023,
+          true,
+          false,
+          true,
+          -1,
+          1797495265,
+          true,
+          480,
+          'phone',
+          154488,
+          true,
+          0,
+          false,
+          6,
+          0,
+          0,
+          1,
+          10,
+          1,
+          1,
+          0,
+          1797495200,
+          1,
+          1797495300,
+        ],
+      }),
+    );
+    expect(s.lead.inMinutes, 17);
+    expect(s.copy().sleep, [1, 10, 1, 1, 0, 1797495200, 1, 1797495300]);
+    expect(s.enhanced, true);
+    expect(const MaskState().enhanced, false);
   });
 
   testWidgets('two independent alarms and a managed mask target', (t) async {
@@ -361,6 +466,92 @@ void main() {
     expect(book.next!.id, 'one');
     expect(writes, isEmpty);
     book.dispose();
+    c.dispose();
+  });
+  test('same target after reboot only resyncs time', () async {
+    final c = TestMask(now);
+    final target = epoch(now) + 3600;
+    c.state = MaskState(alarm: target);
+    final b = AlarmBook(c)
+      ..loaded = true
+      ..alarms = [Alarm('a', mask: true, at: target * 1000)];
+    data['alarms'] = {
+      'a': {...b.alarms.first.json, 'at': target * 1000},
+    };
+    expect(b.maskReady(b.alarms.first), isFalse);
+    await b.sync();
+    expect(c.commands, ['T']);
+    expect(b.maskReady(b.alarms.first), isTrue);
+    b.dispose();
+    c.dispose();
+  });
+  test(
+    'offline cancellation clears only our own pending alarm on reconnect',
+    () async {
+      final c = TestMask(now)..linked = false;
+      final target = epoch(now) + 3600;
+      c.state = MaskState(alarm: target);
+      final b = AlarmBook(c)
+        ..loaded = true
+        ..settings = {'device': 'C3', 'lastMask': target};
+      await b.sync();
+      expect(c.commands, isEmpty);
+      c.linked = true;
+      c.lastId = 'different';
+      await b.sync();
+      expect(c.commands, isEmpty);
+      c.lastId = 'C3';
+      await b.sync();
+      expect(c.commands, ['H:0']);
+      b.dispose();
+      c.dispose();
+    },
+  );
+  test('offline removal precedes clock sync after C3 reboot', () async {
+    final c = TestMask(now);
+    final target = epoch(now)+180;
+    c.state = MaskState(alarm:target,queued:const [0,0], sleep:const [1,0,0,0,0,0,0,0]);
+    final b = AlarmBook(c)
+      ..loaded = true
+      ..settings = {'device':'C3','lastMask':target};
+    await b.sync();
+    expect(c.commands,['H:0','T']);
+    expect(c.state.slots,isEmpty);
+    b.dispose();
+    c.dispose();
+  });
+
+  test('next alarm never overwrites a running sunrise', () async {
+    final c = TestMask(now);
+    c.state = MaskState(alarm: epoch(now) + 120, running: true);
+    final b = AlarmBook(c)
+      ..loaded = true
+      ..alarms = [Alarm('b', mask: true, at: (epoch(now) + 3600) * 1000)];
+    await b.sync();
+    expect(c.commands, isEmpty);
+    b.dispose();
+    c.dispose();
+  });
+  test('import exposes errors, cancellation and successful retry with unknown duration', () async {
+    final c = TestMask(now);
+    final b = AlarmBook(c);
+    var attempt = 0;
+    messenger.setMockMethodCallHandler(AlarmBook.channel, (call) async {
+      if (++attempt == 1) throw PlatformException(code:'import',message:'找不到音軌');
+      if (attempt == 2) return null;
+      data['tracks']['new'] = {'name':'音樂.mp4','ms':0};
+      data['importedId'] = 'new';
+      return jsonEncode(data);
+    });
+    await b.importMusic();
+    expect(b.importNote, '找不到音軌');
+    expect(b.importing, false);
+    await b.importMusic();
+    expect(b.importNote, '已取消選檔');
+    await b.importMusic();
+    expect(b.importNote, contains('音樂.mp4'));
+    expect(b.tracks['new']['ms'], 0);
+    b.dispose();
     c.dispose();
   });
   test('snooze does not replace a repeating alarm', () {

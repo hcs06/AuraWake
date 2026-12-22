@@ -33,7 +33,7 @@ constexpr bool TOUCH_SLIDER_REVERSED = false;
 // 手指至少跨過兩個感應格才算一次滑動，避免短按時的小抖動被誤判。
 // 不論滑多遠，每次放開只固定增減 5 個百分點。
 constexpr uint8_t TOUCH_SLIDE_MIN_STEPS = 2;
-constexpr uint8_t TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT = 5;
+constexpr uint8_t TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT = 2;
 constexpr uint8_t TOUCH_RELEASE_CONFIRM_SAMPLES = 2;
 constexpr uint8_t TOUCH_TAP_MIN_SAMPLES = 2;
 constexpr uint16_t TOUCH_TAP_MAX_MS = 450;
@@ -63,8 +63,9 @@ constexpr uint16_t MAX_CURRENT_LIMIT_MA = 1200;
 
 // ===== 各模式的亮度上限 =====
 // 即使主亮度設得更高，舒適光和心情光也不會超過下面的百分比。
-constexpr uint8_t EYE_COMFORT_MAX_PERCENT = 45;
-constexpr uint8_t MOOD_MAX_PERCENT = 80;
+constexpr uint8_t EYE_COMFORT_MAX_PERCENT = 100;
+constexpr uint8_t MOOD_MAX_PERCENT = 100;
+constexpr uint8_t BEDTIME_OUTPUT_MAX_PERCENT = 50;
 
 // ===== 藍牙 BLE 服務 =====
 // 網頁會寫入簡短指令（例如 B:35），再讀取 JSON 格式的眼罩狀態。
@@ -88,7 +89,7 @@ constexpr uint16_t MODE_FADE_MS = 150;
 constexpr uint8_t WAKE_TAIL_LENGTH = 24;
 // 心情光的呼吸效果每 4 秒完成一次明暗循環，最低保留 30% 亮度，
 // 避免貼近眼睛時出現快速閃爍或突然全黑。
-constexpr uint16_t MOOD_BREATH_PERIOD_MS = 4000;
+constexpr uint8_t MOOD_BREATH_DEFAULT_SECONDS = 6;
 constexpr uint8_t MOOD_BREATH_MIN_SCALE_PERCENT = 30;
 // 160 顆 LED 正常約 4.6 ms 傳完，25 ms 是保守但有限的等待時間。
 constexpr uint16_t LED_WRITE_TIMEOUT_MS = 25;
