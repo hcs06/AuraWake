@@ -1,0 +1,28 @@
+name: aurawake
+description: "Offline Android controller and simulator for the AuraWake sleep mask."
+publish_to: 'none'
+version: 0.4.12+29
+
+environment:
+  sdk: ^3.13.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/OFL.txt
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/outfit.ttf

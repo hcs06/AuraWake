@@ -3,12 +3,15 @@
 ESP32-C3 純 BLE 智慧眼罩專題，包含 Arduino 韌體、網站控制介面、硬體接線說明與測試工具。
 
 - [完整操作與接線說明](AuraWake_Smart_Mask/README.md)
-- [Android App 0.2.0 原始碼與建置方式](mobile_app_ble/)
+- [最新版：AuraWake 展示 0.4.12 原始碼](AuraWake_Demo_0412/)（基於 [ivan17lai 的 v0.4.12](https://github.com/ivan17lai/AuraWake/releases/tag/v0.4.12)，獨立安裝）
+- [一般版 Android App 0.4.11 原始碼](mobile_app_ble/)
 - [Arduino 主程式](AuraWake_Smart_Mask/AuraWake_Smart_Mask.ino)
 - [網站原始碼](AuraWake_Smart_Mask/site)
 - [線上控制網站](https://aurawake-smart-mask.huangsimon476.chatgpt.site)
 
-目前功能包含配戴偵測、觸控滑動亮度、點擊換色與呼吸燈、長按開關，以及提前 20 分鐘開始、15 分鐘完成漸亮的定時日出喚醒。
+定時日出可選 10、15、20 分鐘，起床前 5 分鐘恆亮。心情光與舒適光從手機開啟，亮燈後可三擊切換、滑動調亮度（每次 4 個百分點）、長按關燈。日出滑動每次調整 2 個百分點。
+
+桌面展示：先斷開一般版，再用「AuraWake 展示」連接眼罩，從「鬧鐘 → 實體日出展示」選擇亮度（7～15%）。保持頁面開啟，30 秒漸亮後恆亮 5 秒，結束時關燈並試播手機鈴聲。展示不改起床時間，亮度設定與正式日出共用。
 
 ## 換電腦繼續開發
 

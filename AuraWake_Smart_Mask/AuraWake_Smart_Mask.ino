@@ -30,7 +30,7 @@ enum class AuraMode : uint8_t {
 void saveSettings();
 void scheduleSettingsSave(uint16_t delayMs = 650);
 void setMode(AuraMode mode, bool restartWake = true);
-void toggleLightPower();  // 長按只切換當下燈光，待執行的喚醒排程獨立保留。
+void turnOffFromTouch();  // 長按只關燈；待執行的喚醒排程獨立保留。
 
 // 可以由手機調整、而且關機後仍要保留的設定。
 struct AuraSettings {
@@ -97,6 +97,18 @@ uint8_t sleepPlan[4] = {15, 1, 0, 0}; // 漸亮分鐘、防誤觸、熄燈分鐘
 // 日出獨立記住最高亮度，不沿用睡前燈的亮度。
 constexpr uint8_t MAX_WAKE_PERCENT = 15;
 uint8_t wakePercent = 10;
+// 桌面展示獨立計時，不修改正式排程、亮度或觸控鎖。
+uint8_t demoLevel = 0;
+uint32_t demoStart = 0;
+bool demoDone = false;
+void endDemo(bool completed = false) {
+  if (!demoLevel) return;
+  demoLevel = 0;
+  demoDone = completed;
+  leds.clear();
+  leds.show(0);
+  Serial.println(completed ? "DEMO:DONE" : "DEMO:STOP");
+}
 uint8_t& activePercent() {
   return settings.mode == AuraMode::Wake ? wakePercent : settings.brightnessPercent;
 }
@@ -143,7 +155,6 @@ uint32_t proximityTransitionStartedMs = 0;
 // 滑條手勢狀態：同一段觸摸可判斷為滑動或短按。
 bool sliderTouchActive = false;
 bool sliderLongPressHandled = false;
-AuraMode lastActiveMode = AuraMode::Mood;  // 初次長按開燈預設心情光。
 bool sliderTouchMoved = false;
 bool sliderTouchHadAnyMovement = false;
 int8_t sliderSwipeDirection = 0;  // -1 往左、1 往右、0 尚未鎖定方向。
@@ -313,6 +324,7 @@ String buildBleStateJson() {
   json += ','; json += (sleepRemaining(millis()) + 999UL) / 1000UL;
   for (auto value : wakeEvent) { json += ','; json += value; }
   json += ','; json += wakePercent;
+  json += ','; json += demoLevel ? int(min(34999UL, (unsigned long)(millis()-demoStart))+1) : (demoDone ? 35001 : 0);
   json += F("]}");
   return json;
 }
@@ -333,16 +345,17 @@ uint8_t brightnessLimitForCurrentMode() {
 // 整條滑動板只判斷方向，不把手指位置直接換算成亮度。
 // 從任何位置往左滑一次固定降低，往右滑一次固定增加；滑多遠都只算一次。
 void applySliderSwipeBrightness(int8_t direction) {        
+  if (settings.mode == AuraMode::Off) return;
   if (direction == 0) return;                              // 如果根本沒有滑動，就直接離開這個函式，後面都不用做
   selfTestActive = false;                                  // 只要使用者開始用滑條調亮度，就停止硬體自我測試
   const bool increase = direction > 0;
   const uint8_t brightnessLimit = brightnessLimitForCurrentMode();    // 現在這個模式最多允許多亮
   const uint8_t currentBrightness = min(activePercent(),
                                         brightnessLimit);
-  const int16_t signedStep = increase       // 真正決定「加還是減」
-                                 ? AuraConfig::TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT
-                                 : -static_cast<int16_t>(
-                                       AuraConfig::TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT);
+  // 睡前燈每滑一次調整 4 個百分點，日出仍用原本的 2 個百分點。
+  const int16_t step = (settings.mode == AuraMode::Mood || settings.mode == AuraMode::EyeComfort)
+      ? 4 : AuraConfig::TOUCH_SWIPE_BRIGHTNESS_STEP_PERCENT;
+  const int16_t signedStep = increase ? step : -step;
   // 新亮度 = 現在亮度 + 調整量
   const uint8_t nextBrightness = static_cast<uint8_t>(constrain(     // constrain(數值, 最低值, 最高值)
       static_cast<int16_t>(currentBrightness) + signedStep,
@@ -403,6 +416,7 @@ void recordWake(uint32_t reason) {
 }
 
 void enterStandby(uint32_t nowMs) {
+  endDemo();
   sleepTimerActive = false;
   touchLocked = false;
   standbyActive = true;                 // 把待機狀態設成 true
@@ -469,7 +483,7 @@ void updateWearState(uint16_t value, uint32_t nowMs) {
   }
 }
 
-// 心情光：單擊切換恆亮／呼吸、雙擊換色；三擊切換心情光／舒適護眼光。
+// 已開啟心情光時可單擊切換恆亮／呼吸、雙擊換色；三擊只在已亮的睡前模式間切換。
 // tapCount 是點擊次數
 void applyTapGesture(uint8_t tapCount) {
   // 機狀態就忽視這函式
@@ -485,14 +499,13 @@ void applyTapGesture(uint8_t tapCount) {
   else if (tapCount == 2 && settings.mode == AuraMode::Mood) {
     // 心情色盤切到下一個，總共只有 4 個色盤
     settings.moodPalette = (settings.moodPalette + 1) % 4;
-    // 把目前模式切換成「心情光模式」
-    setMode(AuraMode::Mood);
+    scheduleSettingsSave();
+    bleStatePublishPending = true;
     Serial.printf("[SLIDER] double tap: mood palette=%u\n", settings.moodPalette);
   }
-  else if (tapCount >= 3) {
-    // 三擊：在兩種模式間切換；其他模式則先進入心情光。
+  else if (tapCount == 3 &&
+           (settings.mode == AuraMode::Mood || settings.mode == AuraMode::EyeComfort)) {
     setMode(settings.mode == AuraMode::Mood ? AuraMode::EyeComfort : AuraMode::Mood);
-    Serial.println(F("[SLIDER] triple tap: toggle mood / eye comfort"));
   }
 }
 
@@ -547,13 +560,13 @@ void processSliderPosition(uint8_t nextPosition, uint32_t nowMs) {
         nowMs - sliderTouchStartedMs >= (touchLocked ? 3000UL : AuraConfig::TOUCH_LONG_PRESS_MS)) {
       sliderLongPressHandled = true;
       pendingTapCount = 0;
+      if (demoLevel) { endDemo(); return; }
       if (touchLocked) {
         touchLocked = false; // 解鎖不點燈，必須放開後再操作。
         bleStatePublishPending = true;
         return;
       }
-      toggleLightPower();
-      Serial.println(F("[SLIDER] long press: toggle power"));
+      turnOffFromTouch();
     }
     return;
   }
@@ -836,6 +849,7 @@ void loadSettings() {
 
 // 切換模式並記下切換時間；先切換 LED，設定稍後才寫入快閃記憶體。
 void setMode(AuraMode mode, bool restartWake) {
+  endDemo();
   // 使用者切換一般模式時，立刻結束可能仍在執行的自我測試。
   selfTestActive = false;
   if (mode != AuraMode::Wake && wakeAlarmRunning) {
@@ -852,8 +866,6 @@ void setMode(AuraMode mode, bool restartWake) {
     sleepTimerActive = true;
     sleepStarted = millis();
   }
-  // 長按再開燈只恢復睡前燈光，不把已停止的喚醒重新當成睡前模式。
-  if (mode == AuraMode::Mood || mode == AuraMode::EyeComfort) lastActiveMode = mode;
   settings.mode = mode;
   modeEnteredMs = millis();
   if (mode == AuraMode::Wake && restartWake) {
@@ -864,9 +876,9 @@ void setMode(AuraMode mode, bool restartWake) {
   Serial.printf("[MODE] %s\n", modeName(mode));
 }
 
-void toggleLightPower() {
+void turnOffFromTouch() {
   // 尚未開始的排程不受一般關燈影響；正在喚醒時，setMode(Off)停止這次喚醒。
-  setMode(settings.mode == AuraMode::Off ? lastActiveMode : AuraMode::Off);
+  if (settings.mode != AuraMode::Off) setMode(AuraMode::Off);
 }
 
 // 依「顏色深淺」調整心情光：0 是深色、50 是標準色、100 是淺色。
@@ -947,6 +959,7 @@ void renderOff() {
 
 // 啟動低亮度自我測試，只測前 8 顆 LED，方便確認接線和 RGB 順序。
 void startSelfTest() {
+  endDemo();
   if (standbyActive) {
     Serial.println(F("[SELFTEST] Ignored while mask is in standby"));
     return;
@@ -1007,13 +1020,23 @@ bool applyBleControlCommand(String command) {
   }
 
   // J: 三組各六位十六進位，從 2020 UTC 起算的分鐘數，尾端補零。
-  if (command.startsWith("D:")) {
+  if (command == "V:0") {
+    endDemo();
+    demoDone = false;
+  } else if (command == "V:1") {
+    if (demoLevel || standbyActive || !maskWorn || !proximityRuntimeReady ||
+        !leds.ready() || wakeAlarmRunning || settings.mode != AuraMode::Off || selfTestActive) return false;
+    demoDone = false;
+    demoStart = millis();
+    demoLevel = wakePercent;
+  } else if (command.startsWith("D:")) {
     // 定時頁可以在未配戴時設定；不開燈、不改排程。
     int value;
     char extra;
     if (sscanf(command.c_str(), "D:%2d%c", &value, &extra) != 1 ||
         value < MIN_BRIGHTNESS_PERCENT || value > MAX_WAKE_PERCENT) return false;
     wakePercent = value;
+    if (demoLevel) demoLevel = value;
     saveAfterChange = true;
   } else if (command.startsWith("U:")) {
     int m, lock, timer, soft;
@@ -1339,6 +1362,15 @@ bool renderLeds(uint32_t nowMs) {
       nowMs - lastFrameMs < AuraConfig::FRAME_INTERVAL_MS) return false;
   lastFrameMs = nowMs;
 
+  if (demoLevel) {
+    const uint32_t elapsed = nowMs - demoStart;
+    if (elapsed >= 35000UL) { endDemo(true); return true; }
+    for (uint16_t i = 0; i < AuraConfig::LED_COUNT; ++i)
+      leds.setPixel(i, AuraWakePattern::pixel(elapsed, i, 30000UL, sleepPlan[3], 3));
+    leds.show(percentToByte(demoLevel), false);
+    if (!leds.lastWriteOk()) endDemo();
+    return true;
+  }
   switch (settings.mode) {
     case AuraMode::Wake:
       renderWake(nowMs);
@@ -1411,7 +1443,7 @@ void handleSerialCommand(String command) {
   } else if (command == "OFF") {
     setMode(AuraMode::Off);
   } else if (command == "POWER") {
-    toggleLightPower();  // 實測長按共用邏輯，免手勢辨識干擾排程測試。
+    turnOffFromTouch();  // 實測長按共用邏輯，免手勢辨識干擾排程測試。
   } else if (command.startsWith("BLE|")) {
     const bool accepted = applyBleControlCommand(command.substring(4));
     Serial.printf("[SERIAL] BLE parser test: %s\n", accepted ? "PASS" : "FAIL");
